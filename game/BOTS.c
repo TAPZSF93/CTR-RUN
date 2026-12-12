@@ -41,7 +41,6 @@ enum
 	BOTS_ADV_RACE_TROPHY_SHIFT = 2,
 	BOTS_ADV_RACE_CHEAT_LOSS_BASE = 100,
 	BOTS_ADV_RACE_CHEAT_TROPHY_SCALE = 0xc,
-	BOTS_NAV_PATH_COUNT = 3,
 	BOTS_MAX_KARTS = 8,
 	BOTS_BATTLE_DRIVER_COUNT = 4,
 	BOTS_GRID_ROW_KART_COUNT = 4,
@@ -61,6 +60,7 @@ enum
 	BOTS_MASK_MIDPOINT_DIVISOR = 2,
 	BOTS_MASK_DROP_HEIGHT = 0x10000,
 	BOTS_AI_COLLISION_SPEED_PENALTY = 3000,
+	BOTS_MAX_NAV_SPEED = 0x6400,
 	BOTS_RACE_START_AI_COLLISION_DELAY_FRAMES = CTR_SECONDS_TO_FRAMES(15),
 
 	BOTS_DAMAGE_STATE_SPIN = 1,
@@ -72,8 +72,6 @@ enum
 	BOTS_NAV_FLAG_BACK_SKID = 0x2,
 	BOTS_NAV_FLAG_FRONT_SKID = 0x4,
 	BOTS_NAV_FLAG_SUPER_TURBO = 0x100,
-	BOTS_NAV_FLAG_KILLPLANE = 0x200,
-	BOTS_NAV_FLAG_JUMP = 0x400,
 	BOTS_NAV_FLAG_DRIFT_LEFT = 0x800,
 	BOTS_NAV_FLAG_DRIFT_RIGHT = 0x1000,
 	BOTS_NAV_FLAG_ENGINE_ECHO = 0x2000,
@@ -496,7 +494,8 @@ static void BOTS_RogueSetRivalDifficulty(unsigned rival)
 	{
 	case RIPPER_ROO: bossProfile = 0; break;
 	case PAPU_PAPU: bossProfile = 1; break;
-	case KOMODO_JOE: bossProfile = 2; break;
+	case KOMODO_JOE:
+	case N_TROPY: bossProfile = 2; break;
 	case PINSTRIPE: bossProfile = 3; break;
 	case NITROS_OXIDE: bossProfile = 5; break; // Oxide's final Adventure challenge
 	case FAKE_CRASH: bossProfile = 2; break;
@@ -929,7 +928,11 @@ void BOTS_Adv_AdjustDifficulty(void)
 	{
 		register struct GameTracker *pathTracker = GAME_TRACKER;
 		CTR_PSX_OBSERVE_VALUE(pathTracker);
-		if ((pathTracker->gameMode1 & ADVENTURE_BOSS) != 0)
+		if ((pathTracker->gameMode1 & ADVENTURE_BOSS) != 0
+#ifdef CTR_NATIVE
+		    || RogueGame_IsCampaignBoss()
+#endif
+		)
 		{
 			sdata->driver_pathIndexIDs[0] = 0;
 			sdata->driver_pathIndexIDs[1] = 1;
@@ -1590,6 +1593,10 @@ void BOTS_ThTick_Drive(struct Thread *botThread)
 	struct Driver *botDriver = (struct Driver *)botThread->object;     // iVar17
 	struct Instance *botInstance = (struct Instance *)botThread->inst; // iVar22
 	struct GameTracker *gGT = sdata->gGT;
+#ifdef CTR_NATIVE
+	int stockLead = data.characterIDs[botDriver->driverID] == NITROS_OXIDE ? 0x1e0 : 0;
+	struct RogueBotPace pace = RogueGame_BotPace(botDriver->driverID, stockLead);
+#endif
 
 	// local_34 = gGT->elapsedTimeMS;
 
@@ -1617,7 +1624,14 @@ void BOTS_ThTick_Drive(struct Thread *botThread)
 	}
 	else
 	{
+#ifdef CTR_NATIVE
+		// Kart contact supplies mask and shield attacks as pending blast damage.
+		bool itemContact = botDriver->pendingDamageType == 2;
+		if (BOTS_ChangeState(botDriver, botDriver->pendingDamageType, botDriver->pendingDamageAttacker, botDriver->pendingDamageReasonByte) && itemContact)
+			RogueGame_ScoreItemHit(botDriver->pendingDamageAttacker, botDriver);
+#else
 		BOTS_ChangeState(botDriver, botDriver->pendingDamageType, botDriver->pendingDamageAttacker, botDriver->pendingDamageReasonByte);
+#endif
 	}
 
 	elapsedMilliseconds = gGT->elapsedTimeMS; // local_34
@@ -1781,11 +1795,15 @@ UpdateTireColorTimer:
 		u32 botFlags;
 		int trafficLightsTimer = gGT->trafficLightsTimer;
 
+#ifdef CTR_NATIVE
+		trafficLightsTimer -= pace.startLeadTicks;
+#else
 		if (data.characterIDs[botDriver->driverID] == NITROS_OXIDE) // check is oxide
 		{
 			// Pretend there is less time (oxide is a cheater)
 			trafficLightsTimer = CTR_MipsSubLo(trafficLightsTimer, 0x1e0);
 		}
+#endif
 
 		if (0 < trafficLightsTimer)
 		{
@@ -1798,6 +1816,9 @@ UpdateTireColorTimer:
 			CAM_EndOfRace(&gGT->cameraDC[botDriver->driverID], botDriver);
 		}
 
+#ifdef CTR_NATIVE
+		bool maxSpeedLaunch = false;
+#endif
 		if ((botDriver->botData.botFlags & BOT_FLAG_STARTLINE_INIT_DONE) == 0)
 		{
 			// first frame of race
@@ -1808,9 +1829,16 @@ UpdateTireColorTimer:
 				Voiceline_RequestPlay(0, 0xf, 0x10);
 			}
 
+#ifdef CTR_NATIVE
+			maxSpeedLaunch = pace.boostStart;
+#endif
 			if (( // if in front row & 25% chance
 			        (sdata->kartSpawnOrderArray[botDriver->driverID] < 3) && ((RngDeadCoed(&sdata->advRng) & 0xFF) < 0x40)) ||
-			    (data.characterIDs[botDriver->driverID] == NITROS_OXIDE))
+			    (data.characterIDs[botDriver->driverID] == NITROS_OXIDE)
+#ifdef CTR_NATIVE
+			    || maxSpeedLaunch
+#endif
+			)
 			{ // start the race with a boost
 				VehFire_Increment(botDriver, 0x2d0, 1, 0x180);
 
@@ -2235,6 +2263,7 @@ UpdateTireColorTimer:
 				// Keep duel Penta fast while ahead. Stock terrain, hazards and speed caps still apply.
 				botVelocity = (botVelocity < 15000 ? 15000 : botVelocity) + 2500;
 			}
+			botVelocity += pace.statBonus;
 #endif
 			if (botDriver->clockReceive != 0 || botDriver->squishTimer != 0)
 			{
@@ -2285,6 +2314,9 @@ UpdateTireColorTimer:
 			{
 				botVelocity = 0x6900;
 			}
+#ifdef CTR_NATIVE
+			botVelocity += botVelocity * pace.bossBonusPercent / 100;
+#endif
 
 			velocityAccountingForTerrain = CTR_MipsSra(CTR_MipsMulLo(botVelocity, botTerrain->bot.fields.targetSpeedScale), 8); // iVar4
 
@@ -2304,6 +2336,10 @@ UpdateTireColorTimer:
 					{
 						accel = botDriver->const_Accel_Reserves;
 					}
+#ifdef CTR_NATIVE
+					accel += pace.statBonus;
+					accel += accel * pace.bossBonusPercent / 100;
+#endif
 					botVelocity = CTR_MipsSra(CTR_MipsMulLo(accel, botTerrain->bot.fields.accelerationScale), 8);
 
 					if (botDriver->botData.botAccel != 0)
@@ -2383,13 +2419,26 @@ UpdateTireColorTimer:
 					                  CTR_MipsSra(CTR_MipsMulLo(botDriver->const_Gravity, sinOfAngle), 0xc)); // force on a slope due to gravity
 				}
 
+#ifdef CTR_NATIVE
+				// fireSpeed is signed 16-bit even though the navigation target is 32-bit.
+				if (pace.bossBonusPercent && velocityAccountingForTerrain > INT16_MAX)
+					velocityAccountingForTerrain = INT16_MAX;
+#endif
 				botDriver->fireSpeed = velocityAccountingForTerrain;
 			}
 		}
 
-		if (0x6400 < botDriver->botData.aiPhysics.speedLinear)
+		int navSpeedCap = BOTS_MAX_NAV_SPEED;
+#ifdef CTR_NATIVE
+		// All three late Oxides launch on the same tick. Their distinct caps
+		// set their actual first-frame speed and allow the higher targets in-race.
+		navSpeedCap += BOTS_MAX_NAV_SPEED * pace.speedCapBonusPercent / 100;
+		if (maxSpeedLaunch || botDriver->botData.aiPhysics.speedLinear > navSpeedCap)
+#else
+		if (botDriver->botData.aiPhysics.speedLinear > navSpeedCap)
+#endif
 		{
-			botDriver->botData.aiPhysics.speedLinear = 0x6400;
+			botDriver->botData.aiPhysics.speedLinear = navSpeedCap;
 		}
 
 		deltaPosThisFrame = CTR_MipsSra(CTR_MipsMulLo(botDriver->botData.aiPhysics.speedLinear, elapsedMilliseconds), 5); // iVar4
@@ -2417,6 +2466,13 @@ UpdateTireColorTimer:
 	}
 
 	navFrameFlags = navFrameCurr->flags;
+#ifdef CTR_NATIVE
+	unsigned extraPad = RoguePads_Contact(botDriver);
+	if (extraPad == COLL_STEP_TRIGGER_TURBO_PAD)
+		navFrameFlags |= BOTS_NAV_FLAG_TURBO;
+	else if (extraPad == COLL_STEP_TRIGGER_SUPER_TURBO_PAD)
+		navFrameFlags |= BOTS_NAV_FLAG_SUPER_TURBO;
+#endif
 	navFrameSpecialBits = navFrameCurr->specialBits;
 	// local_3c == 0
 	if ((navFrameSpecialBits & BOTS_NAV_SPECIAL_MOON_GRAVITY) != 0)
@@ -2425,7 +2481,11 @@ UpdateTireColorTimer:
 	}
 
 
-	if ((botDriver->botData.botFlags & BOT_FLAG_MOON_GRAVITY) == 0)
+	if ((botDriver->botData.botFlags & BOT_FLAG_MOON_GRAVITY) == 0
+#ifdef CTR_NATIVE
+	    && !RogueGame_RacingEvent(ROGUE_EVENT_ZERO_G)
+#endif
+	)
 	{
 		gravity = botDriver->const_Gravity;
 	}
@@ -3543,7 +3603,7 @@ FinishHazardTimerUpdate:
 
 	if (((navFrameSpecialBits & BOTS_NAV_SPECIAL_LEVEL_INST_COLL) != 0) ||
 #ifdef CTR_NATIVE
-	    RogueGame_IsNitroVision() || RogueGame_IsMaskUp() ||
+	    RogueGame_IsNitroVision() || RogueGame_IsMaskUp() || RogueGame_IsOldTimes() ||
 #endif
 	    ((botDriver->botData.botFlags & (BOT_FLAG_ESTIMATE_NAV | BOT_FLAG_FREE_PHYSICS)) != 0))
 	{
@@ -3761,6 +3821,11 @@ u32 BOTS_ChangeState(struct Driver *driverVictim, int damageType, struct Driver 
 	}
 	case 3:
 	{
+#ifdef CTR_NATIVE
+		if (driverVictim->squishTimer == 0)
+			RogueGame_AwardSquash(driverAttacker, driverVictim);
+#endif
+
 		// This role receives the complete speedLinear word before the shift.
 		register s32 speed CTR_PSX_REGISTER("$2");
 		u32 damageFlags;

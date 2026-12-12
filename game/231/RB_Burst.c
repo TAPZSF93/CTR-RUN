@@ -76,6 +76,10 @@ static inline void RB_Burst_CollThread(struct ScratchpadStruct *sps, struct Thre
 
 	if ((model == DYNAMIC_PLAYER) || (model == DYNAMIC_ROBOT_CAR))
 	{
+#ifdef CTR_NATIVE
+		if (VehPickState_TrySpareShield(t->object))
+			return;
+#endif
 		s32 weaponModel = weaponTh->modelIndex;
 
 		if ((weaponModel == PU_EXPLOSIVE_CRATE) || (weaponModel == STATIC_BEAKER_RED) || (weaponModel == STATIC_BEAKER_GREEN) ||

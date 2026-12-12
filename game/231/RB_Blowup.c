@@ -165,8 +165,20 @@ ApplyDamage:;
 
 	PROC_StartSearch_Self(sps);
 
-	PROC_CollideHitboxWithBucket(GAME_TRACKER->threadBuckets[ROBOT].thread, sps, 0);
-	PROC_CollideHitboxWithBucket(GAME_TRACKER->threadBuckets[MINE].thread, sps, 0);
+#ifdef CTR_NATIVE
+	const struct MineWeapon *mine = weaponInst->thread ? weaponInst->thread->object : NULL;
+	bool playerOnly = weaponInst->model->id == STATIC_CRATE_TNT && mine && (mine->flags & MINE_WEAPON_FLAG_PLAYER_ONLY_BLAST);
+	if (!playerOnly && !RogueGame_IsNitroVisionBlast(weaponInst))
+#endif
+	{
+		PROC_CollideHitboxWithBucket(GAME_TRACKER->threadBuckets[ROBOT].thread, sps, 0);
+	}
+#ifdef CTR_NATIVE
+	if (!playerOnly)
+#endif
+	{
+		PROC_CollideHitboxWithBucket(GAME_TRACKER->threadBuckets[MINE].thread, sps, 0);
+	}
 
 	// Nitro has a smaller player damage radius; robots and mines use the full radius.
 	if (weaponInst->model->id == STATIC_CRATE_TNT)

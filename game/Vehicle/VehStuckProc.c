@@ -984,6 +984,7 @@ void VehStuckProc_RevEngine_Update(struct Thread *t, struct Driver *d)
 			// You get a big boost
 #ifdef CTR_NATIVE
 			VehFire_Increment(d, RogueGame_LaunchReserves(d, VEH_STUCK_REV_START_BOOST_RESERVES), 0, VEH_STUCK_REV_BIG_BOOST_FIRE_LEVEL);
+			RogueGame_ScoreStartBoost(d, true);
 #else
 			VehFire_Increment(d, VEH_STUCK_REV_START_BOOST_RESERVES, 0, VEH_STUCK_REV_BIG_BOOST_FIRE_LEVEL);
 #endif
@@ -995,6 +996,7 @@ void VehStuckProc_RevEngine_Update(struct Thread *t, struct Driver *d)
 			// You get a small boost
 #ifdef CTR_NATIVE
 			VehFire_Increment(d, RogueGame_LaunchReserves(d, VEH_STUCK_REV_START_BOOST_RESERVES), 0, VEH_STUCK_REV_SMALL_BOOST_FIRE_LEVEL);
+			RogueGame_ScoreStartBoost(d, false);
 #else
 			VehFire_Increment(d, VEH_STUCK_REV_START_BOOST_RESERVES, 0, VEH_STUCK_REV_SMALL_BOOST_FIRE_LEVEL);
 #endif

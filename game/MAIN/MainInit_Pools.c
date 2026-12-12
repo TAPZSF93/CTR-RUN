@@ -1,10 +1,14 @@
 #include <common.h>
+#ifdef CTR_NATIVE
+#include <rogue_game.h>
+#endif
 
 void MainInit_JitPoolsNew(struct GameTracker *gGT)
 {
 	u32 gameMode = gGT->gameMode1;
 	u32 poolScale;
 	u32 renderBucketSize;
+	u32 instanceCount;
 	s32 numParticle;
 	struct Item *stack;
 	s32 i;
@@ -40,12 +44,26 @@ void MainInit_JitPoolsNew(struct GameTracker *gGT)
 	}
 
 	MEMPACK_PushState();
-	JitPool_Init(&gGT->JitPools.thread, (renderBucketSize * 3) >> 7, sizeof(struct Thread), GAME_RDATA_NAME(s_ThreadPool));
+	u32 threadCount = (renderBucketSize * 3) >> 7;
+	u32 smallStackCount = (poolScale * 0x19) >> 10;
+#ifdef CTR_NATIVE
+	if (RogueGame_IsBeakerRain())
+	{
+		threadCount += ROGUE_RAIN_BOX_COUNT;
+		smallStackCount += ROGUE_RAIN_BOX_COUNT;
+	}
+#endif
+	JitPool_Init(&gGT->JitPools.thread, threadCount, sizeof(struct Thread), GAME_RDATA_NAME(s_ThreadPool));
+	instanceCount = renderBucketSize >> 5;
+#ifdef CTR_NATIVE
+	// Keep the usual number of slots available for weapons and race effects.
+	instanceCount += RogueGame_ExtraCrateSlots();
+#endif
 	// NOTE(aalhendi): Keep retail's four-player record size minus its unused views.
-	JitPool_Init(&gGT->JitPools.instance, renderBucketSize >> 5,
+	JitPool_Init(&gGT->JitPools.instance, instanceCount,
 	             sizeof(struct Instance) + 4 * sizeof(struct InstDrawPerPlayer) - sizeof(struct InstDrawPerPlayer) * (4 - GAME_TRACKER->numPlyrCurrGame),
 	             GAME_RDATA_NAME(s_InstancePool));
-	JitPool_Init(&gGT->JitPools.smallStack, (poolScale * 0x19) >> 10, THREAD_SMALL_STACK_SIZE, GAME_RDATA_NAME(s_SmallStackPool));
+	JitPool_Init(&gGT->JitPools.smallStack, smallStackCount, THREAD_SMALL_STACK_SIZE, GAME_RDATA_NAME(s_SmallStackPool));
 	JitPool_Init(&gGT->JitPools.mediumStack, poolScale >> 7, THREAD_MEDIUM_STACK_SIZE, GAME_RDATA_NAME(s_MediumStackPool));
 	if ((gGT->gameMode1 & MAIN_MENU) != 0)
 	{

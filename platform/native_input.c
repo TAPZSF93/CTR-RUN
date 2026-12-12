@@ -812,6 +812,11 @@ void Platform_InputUpdate(void)
 	NativeInput_WritePadBus();
 }
 
+bool Platform_InputHasGamepad(int slot)
+{
+	return NativeInput_IsValidControllerSlot(slot) && s_controllers[slot].controller != NULL;
+}
+
 void Platform_InputControllerAdded(int deviceIndex)
 {
 	if (s_inputInitialized == 0)

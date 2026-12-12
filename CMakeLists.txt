@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 project(CTR-Native C)
 include(CheckCCompilerFlag)
 
-set(CTR_NATIVE_VERSION "0.1.0-beta.7.1+ctr-run.playtest.1")
+set(CTR_NATIVE_VERSION "0.1.0-beta.7.1")
 
 if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
     message(FATAL_ERROR
@@ -39,9 +39,7 @@ execute_process(
     RESULT_VARIABLE CTR_NATIVE_GIT_DIRTY
     ERROR_QUIET
 )
-if(CTR_NATIVE_GIT_HASH STREQUAL "unknown")
-    set(CTR_NATIVE_BUILD_ID "source-archive")
-elseif(CTR_NATIVE_GIT_DIRTY EQUAL 0)
+if(CTR_NATIVE_GIT_DIRTY EQUAL 0)
     set(CTR_NATIVE_BUILD_ID "${CTR_NATIVE_GIT_HASH}")
 else()
     set(CTR_NATIVE_BUILD_ID "${CTR_NATIVE_GIT_HASH}-dirty")
@@ -85,7 +83,7 @@ set(SDL_X11_XTEST OFF CACHE BOOL "" FORCE)
 add_subdirectory(externals/SDL)
 
 # CTR Native
-add_executable(ctr_native main.c game/rogue/RogueRun.c)
+add_executable(ctr_native main.c game/rogue/RogueRun.c platform/native_daily.c)
 set_target_properties(ctr_native PROPERTIES
     C_STANDARD 17
     C_STANDARD_REQUIRED ON
@@ -130,6 +128,9 @@ else()
     endif()
 endif()
 target_link_libraries(ctr_native SDL3::SDL3)
+if(WIN32)
+    target_link_libraries(ctr_native winhttp)
+endif()
 if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
     target_link_options(ctr_native PRIVATE -static-libgcc)
 endif()
@@ -166,6 +167,15 @@ if(BUILD_TESTING)
     add_test(NAME ctr_visibility_raw_copy_regression COMMAND $<TARGET_FILE:ctr_visibility_raw_copy_regression>)
 
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME ctr_daily_server COMMAND ${Python3_EXECUTABLE} -m unittest discover -s ${CMAKE_SOURCE_DIR}/leaderboard)
+    if(WIN32)
+        add_executable(ctr_daily_client tests/native_daily_client.c platform/native_daily.c)
+        set_target_properties(ctr_daily_client PROPERTIES C_STANDARD 17 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+        target_include_directories(ctr_daily_client PRIVATE ${CMAKE_SOURCE_DIR}/include)
+        target_link_libraries(ctr_daily_client PRIVATE SDL3::SDL3 winhttp)
+        add_test(NAME ctr_daily_http COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/leaderboard/check_client.py
+            $<TARGET_FILE:ctr_daily_client>)
+    endif()
     add_test(
         NAME ctr_match_unit
         COMMAND ${Python3_EXECUTABLE} -m unittest discover

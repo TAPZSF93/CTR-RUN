@@ -1678,6 +1678,87 @@ enum ItemSet
 
 // Itemset infographic (outdated):
 // https://discord.com/channels/330945093416779787/550106151887568906/734368526294450267
+#ifdef CTR_NATIVE
+static enum RogueItemGroup VehPhysGeneral_ItemGroup(int item)
+{
+	switch (item)
+	{
+	case HELD_ITEM_MASK: return ROGUE_ITEM_MASK;
+	case HELD_ITEM_TNT:
+	case HELD_ITEM_POTION: return ROGUE_ITEM_TRAP;
+	case HELD_ITEM_BOMB_1X:
+	case HELD_ITEM_BOMB_3X:
+	case HELD_ITEM_MISSILE_1X:
+	case HELD_ITEM_MISSILE_3X: return ROGUE_ITEM_EXPLOSIVE;
+	case HELD_ITEM_TURBO:
+	case HELD_ITEM_SPRING: return ROGUE_ITEM_TURBO;
+	default: return ROGUE_ITEM_OTHER;
+	}
+}
+
+static int VehPhysGeneral_RollBoostedItem(const char *table, unsigned count, unsigned roll, struct RogueItemBonuses bonuses)
+{
+	unsigned stock[ROGUE_ITEM_GROUP_COUNT] = {0}, adjusted[ROGUE_ITEM_GROUP_COUNT];
+	for (unsigned bucket = 0; bucket < ITEMSET_RNG_BUCKET_COUNT; bucket++)
+		stock[VehPhysGeneral_ItemGroup(table[bucket * count / ITEMSET_RNG_BUCKET_COUNT])]++;
+	for (unsigned group = 0; group < ROGUE_ITEM_GROUP_COUNT; group++)
+		adjusted[group] = stock[group];
+	RogueRun_AdjustItemBuckets(adjusted, bonuses, ITEMSET_RNG_BUCKET_COUNT);
+
+	unsigned group = 0;
+	while (roll >= adjusted[group])
+		roll -= adjusted[group++];
+	if (!stock[group])
+	{
+		static const int defaults[ROGUE_ITEM_GROUP_COUNT] = {
+		    [ROGUE_ITEM_MASK] = HELD_ITEM_MASK, [ROGUE_ITEM_TRAP] = HELD_ITEM_TNT,
+		    [ROGUE_ITEM_EXPLOSIVE] = HELD_ITEM_BOMB_1X, [ROGUE_ITEM_TURBO] = HELD_ITEM_TURBO,
+		};
+		return defaults[group];
+	}
+	// Preserve the relative mix of items within the chosen group.
+	unsigned ordinal = roll * stock[group] / adjusted[group];
+	for (unsigned bucket = 0; bucket < ITEMSET_RNG_BUCKET_COUNT; bucket++)
+	{
+		int item = table[bucket * count / ITEMSET_RNG_BUCKET_COUNT];
+		if (VehPhysGeneral_ItemGroup(item) == group && ordinal-- == 0)
+			return item;
+	}
+	return table[0];
+}
+
+static int VehPhysGeneral_RollRaceItem(const char *table, unsigned count, unsigned roll, struct RogueItemBonuses bonuses)
+{
+	if (bonuses.percent[ROGUE_ITEM_TRAP] || bonuses.percent[ROGUE_ITEM_EXPLOSIVE] || bonuses.percent[ROGUE_ITEM_TURBO])
+		return VehPhysGeneral_RollBoostedItem(table, count, roll, bonuses);
+	unsigned maskBonus = bonuses.percent[ROGUE_ITEM_MASK];
+	int item = table[roll * count / ITEMSET_RNG_BUCKET_COUNT];
+	if (!maskBonus || item == HELD_ITEM_MASK)
+		return item;
+
+	// Add percentage points across the non-mask outcomes of this position's table.
+	// Rank the current bucket among those outcomes to spread replacements evenly.
+	unsigned available = 0, ordinal = 0;
+	for (unsigned i = 0; i < count; i++)
+	{
+		if (table[i] == HELD_ITEM_MASK)
+			continue;
+		unsigned first = (i * ITEMSET_RNG_BUCKET_COUNT + count - 1) / count;
+		unsigned end = ((i + 1) * ITEMSET_RNG_BUCKET_COUNT + count - 1) / count;
+		if (first <= roll && roll < end)
+			ordinal = available + roll - first;
+		available += end - first;
+	}
+	unsigned extra = maskBonus * ITEMSET_RNG_BUCKET_COUNT / 100;
+	if (extra >= available || ((ordinal + 1) * extra / available != ordinal * extra / available))
+		return HELD_ITEM_MASK;
+	return item;
+}
+#define VEH_ROLL_RACE_ITEM(table, count) VehPhysGeneral_RollRaceItem(table, count, rng, itemBonuses)
+#else
+#define VEH_ROLL_RACE_ITEM(table, count) (table)[(rng * (count)) / ITEMSET_RNG_BUCKET_COUNT]
+#endif
+
 void VehPhysGeneral_SetHeldItem(struct Driver *driver)
 {
 	int itemSet = ITEMSET_Invalid;
@@ -1689,6 +1770,15 @@ void VehPhysGeneral_SetHeldItem(struct Driver *driver)
 	register struct GameTracker *gGT CTR_PSX_REGISTER("$4");
 
 	// NOTE(aalhendi): Retail classifies the field before choosing the mode-specific item set.
+#ifdef CTR_NATIVE
+	if (RogueGame_IsOldTimes())
+	{
+		RogueGame_SetBoxRoll(driver, false);
+		driver->heldItemID = HELD_ITEM_BOMB_3X;
+		driver->numHeldItems = HELD_ITEM_STACK_COUNT;
+		return;
+	}
+#endif
 	mode = GAME_TRACKER->numPlyrCurrGame + GAME_TRACKER->numBotsNextGame;
 
 	if ((GAME_TRACKER->gameMode1 & BATTLE_MODE) != 0)
@@ -1805,32 +1895,35 @@ void VehPhysGeneral_SetHeldItem(struct Driver *driver)
 
 	// Decide item for Driver
 	rng = (MixRNG_Scramble() >> ITEMSET_RNG_RANDOM_SHIFT) % ITEMSET_RNG_BUCKET_COUNT;
+#ifdef CTR_NATIVE
+	struct RogueItemBonuses itemBonuses = RogueGame_TakeBoxItemBonuses(driver);
+#endif
 
 	switch (itemSet)
 	{
 	case ITEMSET_Race1:
-		selectedItem = VEH_ITEM_SET_RACE1[(rng * ITEMSET_WEAPON_COUNT_RACE1) / ITEMSET_RNG_BUCKET_COUNT];
+		selectedItem = VEH_ROLL_RACE_ITEM(VEH_ITEM_SET_RACE1, ITEMSET_WEAPON_COUNT_RACE1);
 		CTR_PSX_OBSERVE_VALUE(selectedItem);
 		driver->heldItemID = (u8)selectedItem;
 		break;
 	case ITEMSET_Race2:
-		selectedItem = VEH_ITEM_SET_RACE2[(rng * ITEMSET_WEAPON_COUNT_RACE2) / ITEMSET_RNG_BUCKET_COUNT];
+		selectedItem = VEH_ROLL_RACE_ITEM(VEH_ITEM_SET_RACE2, ITEMSET_WEAPON_COUNT_RACE2);
 		CTR_PSX_OBSERVE_VALUE(selectedItem);
 		driver->heldItemID = (u8)selectedItem;
 		break;
 	case ITEMSET_Race3:
-		selectedItem = VEH_ITEM_SET_RACE3[(rng * ITEMSET_WEAPON_COUNT_RACE3) / ITEMSET_RNG_BUCKET_COUNT];
+		selectedItem = VEH_ROLL_RACE_ITEM(VEH_ITEM_SET_RACE3, ITEMSET_WEAPON_COUNT_RACE3);
 		CTR_PSX_OBSERVE_VALUE(selectedItem);
 		driver->heldItemID = (u8)selectedItem;
 		break;
 	case ITEMSET_Race4:
 		// NOTE(aalhendi): Race4 storage is 0x14 bytes, but retail samples 0x13 entries.
-		selectedItem = VEH_ITEM_SET_RACE4[(rng * ITEMSET_WEAPON_COUNT_RACE4) / ITEMSET_RNG_BUCKET_COUNT];
+		selectedItem = VEH_ROLL_RACE_ITEM(VEH_ITEM_SET_RACE4, ITEMSET_WEAPON_COUNT_RACE4);
 		CTR_PSX_OBSERVE_VALUE(selectedItem);
 		driver->heldItemID = (u8)selectedItem;
 		break;
 	case ITEMSET_BossRace:
-		selectedItem = VEH_ITEM_SET_BOSS_RACE[(rng * ITEMSET_WEAPON_COUNT_BOSS) / ITEMSET_RNG_BUCKET_COUNT];
+		selectedItem = VEH_ROLL_RACE_ITEM(VEH_ITEM_SET_BOSS_RACE, ITEMSET_WEAPON_COUNT_BOSS);
 		CTR_PSX_OBSERVE_VALUE(selectedItem);
 		driver->heldItemID = (u8)selectedItem;
 		break;

@@ -15,6 +15,10 @@
 
 # Runtime state.
 /memcards/
+ctr-run-skins.dat
+daily.sqlite3*
+ctr-run-server.txt
+/leaderboard/.env
 *.log
 
 # Compiler outputs.
@@ -38,24 +42,3 @@ __pycache__/
 .idea/
 *.swp
 *~
-
-# Player state and private inputs in any local playtest folder.
-assets/
-memcards/
-ctr-run*.dat*
-*.bin
-*.cue
-*.chd
-*.iso
-*.mcr
-*.BIG
-*.HWL
-*.STR
-*.XNF
-*.XA
-.env
-.env.*
-*.pem
-*.p12
-*.pfx
-*.dmp

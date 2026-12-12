@@ -17,6 +17,20 @@ static int corners;
 static int lightTransforms;
 static int quadCorners;
 static int lineTransforms;
+static const void *photoFirst, *photoEnd;
+static const void *exhaustFirst, *exhaustEnd;
+
+void RogueGame_MarkScenery(const void *first, const void *end)
+{
+	photoFirst = first;
+	photoEnd = end;
+}
+
+void RogueGame_MarkComboExhaust(const void *first, const void *end)
+{
+	exhaustFirst = first;
+	exhaustEnd = end;
+}
 
 // NOTE(aalhendi): Deterministic COP2 outputs isolate packet construction and
 // OT linking from GTE arithmetic. The GPU link bridge is the real one.
@@ -129,6 +143,7 @@ int main(void)
 	quad = (POLY_FT4 *)prim;
 	CHECK(backBuffer.primMem.cursor == prim + 10);
 	CHECK(quad->tag == 0x09ffffff);
+	CHECK(photoFirst == NULL && photoEnd == NULL);
 	CHECK(quad->code == 0x2d);
 	CHECK(quad->x0 == 100 && quad->y0 == 200);
 	CHECK(quad->x3 == 103 && quad->y3 == 203);
@@ -141,13 +156,14 @@ int main(void)
 
 	memset(prim, 0, sizeof(prim));
 	backBuffer.primMem.cursor = prim;
-	particle.flagsSetColor = PARTICLE_SET_COLOR_FLAG_SPECIAL_LINE;
+	particle.flagsSetColor = PARTICLE_SET_COLOR_FLAG_SPECIAL_LINE | PARTICLE_SET_COLOR_FLAG_SCENERY;
 	particle.axis[PARTICLE_AXIS_ICON_FRAME_OR_LINE_COLOR].startVal = 0x11223344;
 	ot[4] = 0x00ffffff;
 	Particle_RenderList(&pushBuffer, &particle);
 	line = (struct ParticleSpecialPacket *)prim;
 	CHECK(backBuffer.primMem.cursor == prim + 7);
 	CHECK(line->tag == 0x06ffffff);
+	CHECK(photoFirst == prim && photoEnd == prim + 7);
 	CHECK(line->drawMode == PARTICLE_GPU_DRAWMODE_BASE);
 	CHECK(line->line.color0AndCode == 0x51000000);
 	CHECK(line->line.color1 == 0x11223344);
@@ -166,6 +182,11 @@ int main(void)
 	CHECK(ot[4] == 0x00ffffff);
 	CHECK(lightTransforms == 2 && quadCorners == 4 && lineTransforms == 1);
 
-	puts("Particle renderer smoke passed: FT4, special line, and guard");
+	backBuffer.primMem.guardEnd = prim + 128;
+	particle.flagsSetColor = PARTICLE_SET_COLOR_FLAG_COMBO_EXHAUST;
+	Particle_RenderList(&pushBuffer, &particle);
+	CHECK(exhaustFirst == prim && exhaustEnd == prim + 10);
+
+	puts("Particle renderer smoke passed: FT4, special line, guard, and combo exhaust");
 	return 0;
 }

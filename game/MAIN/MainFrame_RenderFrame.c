@@ -1150,12 +1150,21 @@ DrawFinalLap:
 	gNativeMirrorModeRenderActive = mirrorWorld;
 #endif
 	MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_EFFECTS);
+#ifdef CTR_NATIVE
+	void *weatherStart = gGT->backBuffer->primMem.cursor;
+#endif
 	RenderAllWeather(gGT);
 	RenderAllConfetti(gGT);
 	if (((gGT->renderFlags & RENDER_FLAG_STARS) != 0) && (GAME_TRACKER->stars.numStars != 0))
 	{
 		RenderStars(&GAME_TRACKER->pushBuffer[0], &GAME_TRACKER->backBuffer->primMem, &GAME_TRACKER->stars, GAME_TRACKER->numPlyrCurrGame);
 	}
+#ifdef CTR_NATIVE
+	RogueGame_MarkScenery(weatherStart, gGT->backBuffer->primMem.cursor);
+	RogueGame_DrawVictoryConfetti();
+	RogueGame_DrawShortcutSigns();
+	RoguePads_Draw();
+#endif
 
 	if (((gGT->renderFlags & RENDER_FLAG_MULTIPLAYER_DECALS) != 0) && (GAME_TRACKER->numPlyrCurrGame > 1))
 	{
@@ -1167,6 +1176,9 @@ DrawFinalLap:
 	gNativeMirrorModeRenderActive = false;
 #endif
 	MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_HUD);
+#ifdef CTR_NATIVE
+	RogueGame_DrawPointPopups(mirrorWorld);
+#endif
 	RenderAllHUD(gGT);
 	MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_HUD);
 
@@ -1218,7 +1230,13 @@ DrawFinalLap:
 #endif
 		{
 			MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_LEVEL_GEOMETRY);
+#ifdef CTR_NATIVE
+			void *levelStart = gGT->backBuffer->primMem.cursor;
+#endif
 			RenderAllLevelGeometry(gGT, lev, ptr_mesh_info);
+#ifdef CTR_NATIVE
+			RogueGame_MarkScenery(levelStart, gGT->backBuffer->primMem.cursor);
+#endif
 			MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_LEVEL_GEOMETRY);
 		}
 
@@ -1292,7 +1310,13 @@ DrawFinalLap:
 	    ((gGT->level1->clearColor[0].enable != 0) || (gGT->level1->clearColor[1].enable != 0)))
 	{
 		MAINFRAME_PERF_BEGIN(NATIVE_PERF_BUCKET_MAINFRAME_CLEAR_SCREEN);
+#ifdef CTR_NATIVE
+		void *clearStart = gGT->backBuffer->primMem.cursor;
+#endif
 		CAM_ClearScreen(gGT);
+#ifdef CTR_NATIVE
+		RogueGame_MarkScenery(clearStart, gGT->backBuffer->primMem.cursor);
+#endif
 		MAINFRAME_PERF_END(NATIVE_PERF_BUCKET_MAINFRAME_CLEAR_SCREEN);
 	}
 

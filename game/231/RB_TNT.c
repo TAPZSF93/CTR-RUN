@@ -95,8 +95,10 @@ bool RB_TNT_AttachForDelivery(struct Driver *driver)
 	    .stopFallAtY = driver->instSelf->matrix.t[1],
 	    .deltaPos = {0, s_tntTables[0x5a * 2 + GAME_CHARACTER_IDS[driver->driverID]], 0},
 	    .jumpsRemaining = 2,
+	    .flags = MINE_WEAPON_FLAG_PLAYER_ONLY_BLAST,
 	};
 	thread->funcThDestroy = PROC_DestroyInstance;
+	thread->funcThCollide = (void *)RB_Hazard_ThCollide_Generic;
 	inst->flags |= PIXEL_LOD;
 	inst->scale = (SVec3){0x800, 0x800, 0x800};
 	inst->depthBiasNormal = driver->instSelf->depthBiasNormal - 1;
@@ -250,13 +252,13 @@ advanceTimer:
 
 #ifdef CTR_NATIVE
 		struct Driver *attacker = mw->instParent != NULL ? mw->instParent->thread->object : NULL;
-		RB_Hazard_HurtDriver(mw->driverTarget, 2, attacker, 0);
+		if (!VehPickState_TrySpareShield(mw->driverTarget) && RB_Hazard_HurtDriver(mw->driverTarget, 2, attacker, 0))
+			mw->driverTarget->damageColorTimer = 0x1e;
 #else
 		RB_Hazard_HurtDriver(mw->driverTarget, 2, mw->instParent->thread->object, 0);
-#endif
-
 		// icon damage timer, draw icon as red
 		mw->driverTarget->damageColorTimer = 0x1e;
+#endif
 
 		// play 3D sound for TNT explosion
 		PlaySound3D(0x3d, inst);

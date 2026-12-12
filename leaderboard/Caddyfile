@@ -1,0 +1,3 @@
+{$CTR_RUN_DOMAIN} {
+    reverse_proxy board:8787
+}

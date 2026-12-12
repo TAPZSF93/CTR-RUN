@@ -158,6 +158,16 @@ int RB_CrateWeapon_ThCollide(struct Thread *crateThread, struct Thread *collidin
 
 #ifdef CTR_NATIVE
 			bool maskUp = RogueGame_IsMaskUp() && (sps->Input1.modelID == DYNAMIC_PLAYER || sps->Input1.modelID == DYNAMIC_ROBOT_CAR);
+			if (sps->Input1.modelID == DYNAMIC_ROBOT_CAR && RogueGame_IsOldTimes())
+			{
+				driver = collidingTh->object;
+				if (driver->numHeldItems == 0 && !(driver->actionsFlagSet & ACTION_RACE_FINISHED))
+				{
+					VehPhysGeneral_SetHeldItem(driver);
+					driver->numTimesHitWeaponBox++;
+				}
+				return 1;
+			}
 			if (sps->Input1.modelID == DYNAMIC_PLAYER)
 			{
 				RogueGame_AwardItemBox(collidingTh->object);
@@ -240,6 +250,9 @@ int RB_CrateWeapon_ThCollide(struct Thread *crateThread, struct Thread *collidin
 			)
 			{
 				driver->heldItemID = HELD_ITEM_ROULETTE;
+#ifdef CTR_NATIVE
+				RogueGame_SetBoxRoll(driver, true);
+#endif
 				driver->numTimesHitWeaponBox++;
 				driver->itemRollTimer = 90;
 
@@ -252,7 +265,7 @@ int RB_CrateWeapon_ThCollide(struct Thread *crateThread, struct Thread *collidin
 				driver->PickupTimeboxHUD.cooldown = 5;
 				driver->noItemTimer = 0;
 
-				if (driver->numWumpas == DRIVER_WUMPA_JUICED_COUNT)
+				if (driver->numWumpas >= DRIVER_WUMPA_JUICED_COUNT)
 				{
 					driver->BattleHUD.juicedUpCooldown = DRIVER_WUMPA_JUICED_HUD_COOLDOWN_FRAMES;
 				}

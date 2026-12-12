@@ -196,8 +196,8 @@ void UI_RenderFrame_Racing()
 					// Draw powerslide meter
 					UI_DrawSlideMeter(hudStructPtr[UI_HUD_SLOT_SLIDE_METER].x + offset, hudStructPtr[UI_HUD_SLOT_SLIDE_METER].y, playerStruct);
 #ifdef CTR_NATIVE
-					RogueGame_DrawReserveMeter(playerStruct, hudStructPtr[UI_HUD_SLOT_SLIDE_METER].x + offset,
-					                          hudStructPtr[UI_HUD_SLOT_SLIDE_METER].y);
+					RogueGame_DrawRaceHUD(playerStruct, hudStructPtr[UI_HUD_SLOT_SLIDE_METER].x + offset,
+					                      hudStructPtr[UI_HUD_SLOT_SLIDE_METER].y);
 #endif
 				}
 
@@ -236,7 +236,7 @@ void UI_RenderFrame_Racing()
 						    ((gameMode1 & ADVENTURE_ARENA) == 0))
 						{
 #ifdef CTR_NATIVE
-							RB_Player_ModifyWumpa(playerStruct, RogueGame_FruitPickup(playerStruct));
+							RogueGame_FruitPickup(playerStruct);
 #else
 							RB_Player_ModifyWumpa(playerStruct, 1);
 #endif

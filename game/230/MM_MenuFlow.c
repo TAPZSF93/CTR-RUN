@@ -64,6 +64,9 @@ void MM_MenuProc_Main(struct RectMenu *menu)
 		if (mainMenu->funcState == RECTMENU_FUNC_STATE_UPDATE)
 		{
 			MM_Title_MenuUpdate();
+			// Character select destroys the title instances. Restore them as
+			// the title camera returns, even while CTR Run owns the menu.
+			MM_Title_Init();
 		}
 		return;
 	}

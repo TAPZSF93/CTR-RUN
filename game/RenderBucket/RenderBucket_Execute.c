@@ -25,7 +25,9 @@ void RenderBucket_Execute(void *param_1, struct PrimMem *param_2)
 		// Match High Octane's model-space flip to keep the start banner readable.
 		gNativeMirrorModeDoubleFlipActive =
 		    gNativeMirrorModeRenderActive && ctx.inst->model == GAME_TRACKER->modelPtr[STATIC_STARTBANNERWAVE];
+		void *first = param_2->cursor;
 		RenderBucket_DispatchDrawFunc(&ctx);
+		RogueGame_MarkRenderedInstance(ctx.inst, first, param_2->cursor);
 		gNativeMirrorModeDoubleFlipActive = false;
 		gNativeMirrorModeRenderActive = wasMirrored;
 	}

@@ -126,10 +126,11 @@ static void RenderBucket_DrawFunc_Special(struct RenderBucketDrawContext *ctx)
 			scratch->texturePtr32 = (u32)tex;
 			CTR_WriteU16LE(cullFlagsBytes, CTR_ReadU16LE(cullFlagsBytes) ^ 0x8000);
 
+			bool hideRacer = RenderBucket_HiddenRacerTriangle(ctx);
 			for (pass = 0; pass < 2; pass++)
 			{
 				u32 gteFlag = CFC2(31);
-				int accepts = (s32)(gteFlag << 13) >= 0;
+				int accepts = !hideRacer && (s32)(gteFlag << 13) >= 0;
 				int depthMac0;
 
 				if (accepts != 0 && (s32)(drawCommand << 3) < 0)

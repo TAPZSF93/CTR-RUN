@@ -5,6 +5,7 @@
  */
 
 #include <macros.h>
+#include <rogue_game.h>
 #include "platform/native_renderer_types.h"
 #include <SDL3/SDL.h>
 
@@ -116,6 +117,35 @@ TextureID NativeRenderer_GetVRAMTexture(void)
 	return s_vram.texture;
 }
 
+global_variable TextureID s_shortcutSignTexture;
+global_variable GLuint s_boostPadTexture;
+global_variable int s_skinOrigin[2];
+
+bool NativeRenderer_UploadBoostPadFrames(const u8 *pixels, unsigned frames)
+{
+	glGenTextures(1, &s_boostPadTexture);
+	if (!s_boostPadTexture) return false;
+	glActiveTexture(GL_TEXTURE2);
+	glBindTexture(GL_TEXTURE_2D, s_boostPadTexture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, NATIVE_BOOST_PAD_TILE_SIZE,
+	             NATIVE_BOOST_PAD_TILE_SIZE * frames, 0, GL_RGB, GL_UNSIGNED_BYTE, pixels);
+	glActiveTexture(GL_TEXTURE0);
+	return true;
+}
+
+void NativeRenderer_SetSkinOrigin(int x, int y)
+{
+	s_skinOrigin[0] = x;
+	s_skinOrigin[1] = y;
+}
+
+TextureID NativeRenderer_GetShortcutSignTexture(void)
+{
+	return s_shortcutSignTexture;
+}
+
 TextureID NativeRenderer_GetWhiteTexture(void)
 {
 	return s_whiteTexture;
@@ -139,6 +169,7 @@ global_variable GLuint s_packShader = 0;
 global_variable GLint s_packFlipYLoc = -1;
 global_variable GLuint s_presentVramShader = 0;
 global_variable GLint s_presentVramSourceRectLoc = -1;
+global_variable GLint s_presentVramGrayscaleLoc = -1;
 global_variable GLuint s_vramQuadVAO = 0;
 global_variable GLuint s_vramQuadVBO = 0;
 
@@ -156,7 +187,7 @@ internal void NativeRenderer_InitRenderTarget(struct NativeRenderTarget *target)
 internal void NativeRenderer_DestroyRenderTarget(struct NativeRenderTarget *target);
 internal void NativeRenderer_EnsureRenderTarget(struct NativeRenderTarget *target, int width, int height);
 internal void NativeRenderer_BindMainRenderTarget(void);
-internal void NativeRenderer_DrawVRAMRegion(int x, int y, int width, int height);
+internal void NativeRenderer_DrawVRAMRegion(int x, int y, int width, int height, bool grayscale);
 internal void NativeRenderer_LoadRenderTargetFromVRAM(struct NativeRenderTarget *target, int x, int y);
 #if defined(CTR_INTERNAL)
 internal void NativeRenderer_ResolveGpuMeasurements(b32 waitForResults);
@@ -277,6 +308,8 @@ void NativeRenderer_Shutdown(void)
 	NativeRenderer_DestroyTexture(s_vram.texture);
 
 	NativeRenderer_DestroyTexture(s_whiteTexture);
+	NativeRenderer_DestroyTexture(s_shortcutSignTexture);
+	NativeRenderer_DestroyTexture(s_boostPadTexture);
 	NativeRenderer_DestroyTexture(s_rgLutTexture);
 	glDeleteProgram(s_packShader);
 	glDeleteProgram(s_presentVramShader);
@@ -560,9 +593,10 @@ internal void NativeRenderer_BindMainRenderTarget(void)
 	glBindFramebuffer(GL_FRAMEBUFFER, s_mainRenderTarget.framebuffer);
 }
 
-internal void NativeRenderer_DrawVRAMRegion(int x, int y, int width, int height)
+internal void NativeRenderer_DrawVRAMRegion(int x, int y, int width, int height, bool grayscale)
 {
 	glUseProgram(s_presentVramShader);
+	glUniform1i(s_presentVramGrayscaleLoc, grayscale);
 	glUniform4f(s_presentVramSourceRectLoc, (float)x, (float)y, (float)width, (float)height);
 	glActiveTexture(GL_TEXTURE0);
 	glBindTexture(GL_TEXTURE_2D, s_vram.texture);
@@ -583,7 +617,7 @@ internal void NativeRenderer_LoadRenderTargetFromVRAM(struct NativeRenderTarget 
 	glDisable(GL_SCISSOR_TEST);
 	glDisable(GL_STENCIL_TEST);
 	glViewport(0, 0, target->width, target->height);
-	NativeRenderer_DrawVRAMRegion(x, y, target->width, target->height);
+	NativeRenderer_DrawVRAMRegion(x, y, target->width, target->height, false);
 	glClear(GL_STENCIL_BUFFER_BIT);
 	glEnable(GL_STENCIL_TEST);
 
@@ -676,6 +710,8 @@ typedef struct
 	GLint texelSizeLoc;
 	GLint texLoc;
 	GLint lutLoc;
+	GLint skinOriginLoc;
+	int skinOrigin[2];
 	GLint psxSemiTransPassLoc;
 	GLint psxDrawMaskSetLoc;
 	GLint psxTextureOutputStpLoc;
@@ -753,12 +789,114 @@ GLint u_psxTextureOutputStpLoc;
 	"	}\n"
 
 #define GPU_DITHERING                                             \
+	"	uniform sampler2D s_boostPad;\n" \
+	"	uniform vec2 skinOrigin;\n" \
 	"	const mat4 c_dither = mat4(\n"                              \
 	"		-4.0,  +0.0,  -3.0,  +1.0,\n"                              \
 	"		+2.0,  -2.0,  +3.0,  -1.0,\n"                              \
 	"		-3.0,  +1.0,  -4.0,  +0.0,\n"                              \
 	"		+3.0,  -1.0,  +2.0,  -2.0) / 255.0;\n"                     \
-	"	vec4 dither(vec4 color) {\n"                                \
+	"	vec3 discoPaint(float hue) {\n" \
+	"		return clamp(abs(fract(hue + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);\n" \
+	"	}\n" \
+	"	vec3 wumpaPaint(vec2 p, vec3 original) {\n" \
+	"		float blush = smoothstep(4.0, 34.0, -p.y - p.x * 0.25);\n" \
+	"		vec3 peel = mix(vec3(1.0, 0.76, 0.08), vec3(0.92, 0.12, 0.035), blush);\n" \
+	"		float light = clamp(dot(original, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);\n" \
+	"		return mix(peel * (0.41 + 0.59 * sqrt(light)), original, 0.19);\n" \
+	"	}\n" \
+	"	float nebulaHash(vec2 p) {\n" \
+	"		return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);\n" \
+	"	}\n" \
+	"	float nebulaNoise(vec2 p) {\n" \
+	"		vec2 cell = floor(p), f = fract(p);\n" \
+	"		f = f * f * (3.0 - 2.0 * f);\n" \
+	"		return mix(mix(nebulaHash(cell), nebulaHash(cell + vec2(1, 0)), f.x),\n" \
+	"		           mix(nebulaHash(cell + vec2(0, 1)), nebulaHash(cell + vec2(1, 1)), f.x), f.y);\n" \
+	"	}\n" \
+	"	vec3 nebulaPaint(vec2 screen) {\n" \
+	"		vec2 p = vec2(screen.x + 0.65 * screen.y, screen.y - 0.5 * screen.x);\n" \
+	"		float cloud = 0.62 * nebulaNoise(p * vec2(0.023, 0.073));\n" \
+	"		cloud += 0.26 * nebulaNoise(p * 0.13) + 0.12 * nebulaNoise(p * 0.32);\n" \
+	"		float mist = smoothstep(0.28, 0.78, cloud);\n" \
+	"		vec3 space = mix(vec3(0.016, 0.023, 0.086), vec3(0.22, 0.28, 0.76), mist);\n" \
+	"		vec2 cell = floor(screen / 8.0);\n" \
+	"		float seed = nebulaHash(cell);\n" \
+	"		vec2 center = vec2(nebulaHash(cell + 19.0), nebulaHash(cell + 53.0)) * 4.0 + 2.0;\n" \
+	"		vec2 d = abs(mod(screen, 8.0) - center);\n" \
+	"		float pin = (1.0 - smoothstep(0.25, 0.95, length(d))) * smoothstep(0.20, 0.75, seed);\n" \
+	"		float ray = exp(-2.0 * min(d.x, d.y) - 0.75 * max(d.x, d.y)) * smoothstep(0.88, 0.99, seed);\n" \
+	"		return space + pin * vec3(0.8, 0.9, 1.0) + ray * vec3(0.50, 0.68, 1.0);\n" \
+	"	}\n" \
+	"	float wireEdge() {\n" \
+	"		vec3 width = max(fwidth(v_wire), vec3(0.001));\n" \
+	"		vec3 interior = smoothstep(vec3(0.0), width * 1.5, v_wire);\n" \
+	"		return 1.0 - min(interior.x, min(interior.y, interior.z));\n" \
+	"	}\n" \
+	"	vec4 dither(vec4 color, float edge) {\n"                   \
+	"		float paintTag = v_color.a * 255.0;\n" \
+	"		if (paintTag >= 237.5 && paintTag < 238.5) {\n" \
+	"			color.rgb = wumpaPaint(v_ditherCoord - skinOrigin, color.rgb);\n" \
+	"		} else if (paintTag >= 238.5 && paintTag < 239.5) {\n" \
+	"			int tile = textureSize(s_boostPad, 0).x;\n" \
+	"			int frame = int(floor(v_sceneryPhase * 240.0 - 119.5));\n" \
+	"			ivec2 uv = ivec2(floor(mod((v_ditherCoord - skinOrigin) * vec2(0.8, 0.85), float(tile))));\n" \
+	"			vec3 pad = texelFetch(s_boostPad, uv + ivec2(0, frame * tile), 0).rgb;\n" \
+	"			float shade = clamp(dot(v_color.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);\n" \
+	"			color.rgb = pad * (0.64 + shade * 0.36);\n" \
+	"		} else if (paintTag >= 239.5 && paintTag < 240.5) {\n" \
+	"			float light = max(color.r, max(color.g, color.b));\n" \
+	"			color.rgb = mix(color.rgb, vec3(0.39, 0.80, 1.0) * light, 0.30);\n" \
+	"		} else if (paintTag >= 240.5 && paintTag < 241.5) {\n" \
+	"			float shade = clamp(dot(color.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);\n" \
+	"			float graphite = 0.018 + 0.19 * shade + 0.12 * shade * shade * shade;\n" \
+	"			color.rgb = graphite * vec3(0.94, 0.97, 1.0);\n" \
+	"		} else if (paintTag >= 241.5 && paintTag < 242.5) {\n" \
+	"			float shade = clamp(dot(color.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);\n" \
+	"			vec3 gold = mix(vec3(0.43, 0.19, 0.015), vec3(1.0, 0.79, 0.18), shade);\n" \
+	"			vec3 highlight = smoothstep(0.68, 1.0, shade) * vec3(0.10, 0.12, 0.32);\n" \
+	"			color.rgb = gold + highlight + (0.05 + 0.20 * v_sceneryPhase) * vec3(1.0, 0.72, 0.12);\n" \
+	"		} else if (paintTag >= 242.5 && paintTag < 243.5) {\n" \
+	"			float pulse = 2.0 * v_sceneryPhase - 1.0;\n" \
+	"			float peak = min(1.0, max(color.r, max(color.g, color.b)));\n" \
+	"			vec3 tint = pulse < 0.0 ? vec3(1.0, 0.125, 0.125) : vec3(0.125, 1.0, 0.125);\n" \
+	"			color.rgb = mix(color.rgb, peak * tint, 0.75 * abs(pulse));\n" \
+	/* The relic reward uses INST_COLOR_PLATINUM_RELIC, RGB (255, 237, 233). */ \
+	"		} else if ((paintTag >= 244.5 && paintTag < 245.5) || (paintTag >= 247.5 && paintTag < 248.5)) {\n" \
+	"			float shade = clamp(dot(color.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);\n" \
+	"			vec3 relic = vec3(255.0, 237.0, 233.0) / 255.0;\n" \
+	"			color.rgb = mix(vec3(0.11, 0.15, 0.20), relic, sqrt(shade)) + 0.16 * smoothstep(0.60, 0.90, shade);\n" \
+	"			if (paintTag > 247.5) color.rgb += (0.05 + 0.20 * v_sceneryPhase) * relic;\n" \
+	"		} else if ((paintTag >= 245.5 && paintTag < 246.5) || (paintTag >= 248.5 && paintTag < 249.5)) {\n" \
+	"			float shade = clamp(dot(color.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);\n" \
+	"			vec3 hue = discoPaint(v_sceneryPhase + shade * 0.85);\n" \
+	"			color.rgb = (0.12 + 0.85 * sqrt(shade)) * mix(vec3(0.14), vec3(1.0), hue);\n" \
+	"			if (paintTag > 248.5) {\n" \
+	"				float glow = 0.15 + 0.10 * cos(v_sceneryPhase * 12.56637);\n" \
+	"				color.rgb += glow * mix(vec3(0.40), vec3(1.0), hue);\n" \
+	"			}\n" \
+	"		} else if (v_color.a > 0.95 && v_color.a < 0.965) {\n" \
+	"			float peak = max(color.r, max(color.g, color.b));\n" \
+	"			color.rgb = mix(color.rgb, peak * (0.25 + 0.75 * discoPaint(v_sceneryPhase)), 0.75);\n" \
+	"		} else if (v_color.a >= 0.965 && v_color.a < 0.974) {\n" \
+	"			float peak = min(1.0, max(color.r, max(color.g, color.b)));\n" \
+	"			color.rgb = mix(color.rgb, peak * vec3(1.0, 1.0 / 9.0, 0.0), v_sceneryPhase);\n" \
+	"		} else if (paintTag >= 250.5 && paintTag < 251.5) {\n" \
+	"			vec3 fill = vec3(0.025, 0.055, 0.10);\n" \
+	"			color.rgb = mix(fill, vec3(0.31, 0.94, 1.0), edge);\n" \
+	"		} else if (paintTag >= 251.5 && paintTag < 252.5) {\n" \
+	"			float shade = clamp(dot(v_color.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);\n" \
+	"			vec3 base = v_sceneryPhase < 0.0 ? vec3(0.17, 0.22, 0.29) : mix(vec3(0.30), discoPaint(v_sceneryPhase), 0.65);\n" \
+	"			color.rgb = (0.20 + 0.80 * shade) * base;\n" \
+	"		} else if (v_color.a >= 0.974 && v_color.a < 0.99) {\n" \
+	"			color.rgb = vec3(dot(color.rgb, vec3(0.299, 0.587, 0.114)));\n" \
+	"		} else if (paintTag >= 253.5 && paintTag < 254.5) {\n" \
+	"			float light = clamp(dot(v_color.rgb, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);\n" \
+	"			color.rgb = nebulaPaint(v_ditherCoord) * (0.78 + 0.22 * light);\n" \
+	"		} else if (paintTag >= 252.5 && paintTag < 253.5) {\n" \
+	"			float peak = min(1.0, max(color.r, max(color.g, color.b)));\n" \
+	"			color.rgb = peak * vec3(9.0 / 19.0, 1.0, 0.0);\n" \
+	"		}\n" \
 	"		ivec2 dc = ivec2(mod(floor(v_ditherCoord), 4.0));\n"       \
 	"		color.xyz += vec3(c_dither[dc.x][dc.y] * v_texcoord.w);\n" \
 	"		return color;\n"                                           \
@@ -824,16 +962,30 @@ GLint u_psxTextureOutputStpLoc;
 	    "		return t;\n"                                                                                                                               \
 	    "	}\n"                                                                                                                                        \
 	    "	void main() {\n"                                                                                                                            \
+	    "		float paintTag = v_color.a * 255.0;\n" \
+	    "		float edge = 0.0;\n" \
+	    "		if (paintTag >= 250.5 && paintTag < 251.5) {\n" \
+	    "			edge = wireEdge();\n" \
+	    "			if (v_sceneryPhase < 0.0) {\n" \
+	    "				vec2 uv = v_texcoord.xy;\n" \
+	    "				vec2 dx = dFdx(uv), dy = dFdy(uv);\n" \
+	    "				float inside = texelVisible(samplePSX(uv - dx)) * texelVisible(samplePSX(uv + dx));\n" \
+	    "				inside *= texelVisible(samplePSX(uv - dy)) * texelVisible(samplePSX(uv + dy));\n" \
+	    "				edge = max(edge, 1.0 - inside);\n" \
+	    "			}\n" \
+	    "		}\n" \
 	    "		vec4 color = (bilinearFilter > 0) ? bilinearTextureSample(v_texcoord.xy) : nearestTextureSample(v_texcoord.xy);\n"                         \
-	    "		if (v_color.a < 0.95) {\n"                                                                                                                     \
+	    "		if (paintTag >= 236.5 && paintTag < 237.5) {\n" \
+	    "			color.rgb = vec3(max(color.r, max(color.g, color.b)));\n" \
+	    "		} else if (v_color.a < 236.5 / 255.0) {\n"                                                                                                           \
 	    "			float hue = v_color.a * (255.0 / 240.0);\n"                                                                                                   \
 	    "			float lo = min(color.r, min(color.g, color.b));\n"                                                                                            \
 	    "			float hi = max(color.r, max(color.g, color.b));\n"                                                                                            \
-	    "			vec3 paint = clamp(abs(fract(hue + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);\n"                                         \
+	    "			vec3 paint = discoPaint(hue);\n"                                         \
 	    "			float bright = min(1.0, hi + 0.17 + 0.08 * sin(hue * 12.56637));\n"                                                                           \
 	    "			color.rgb = mix(color.rgb, vec3(lo) + (bright - lo) * paint, smoothstep(0.06, 0.23, hi - lo));\n"                                             \
 	    "		}\n"                                                                                                                                           \
-	    "		fragColor = dither(color * v_color);\n"                                                                                                    \
+	    "		fragColor = dither(color * v_color, edge);\n"                                                                                              \
 	    "		fragColor.a = (psxDrawMaskSet != 0 || (psxTextureOutputStp != 0 && sampledStp >= 0.5)) ? 1.0 : 0.0;\n"                                     \
 	    "	}\n"
 
@@ -841,6 +993,8 @@ global_variable const char *gpu_shader_common = "	varying vec4 v_texcoord;\n"
                                                 "	varying vec4 v_color;\n"
                                                 "	varying vec4 v_page_clut;\n"
                                                 "	varying vec2 v_ditherCoord;\n"
+                                                "	varying float v_sceneryPhase;\n"
+                                                "	varying vec3 v_wire;\n"
                                                 "	varying float v_z;\n";
 
 const char *gte_shader_4 = GPU_FRAGMENT_SAMPLE_SHADER(4);
@@ -851,8 +1005,10 @@ const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
                                  "	uniform vec2 texelSize;\n"
                                  "	void main() {\n"
                                  "		vec2 tc = v_texcoord.xy * texelSize + texelSize * 0.5;\n"
+                                 "		float edge = v_color.a > 250.5 / 255.0 && v_color.a < 251.5 / 255.0 ? wireEdge() : 0.0;\n"
                                  "		vec4 color = texture2D(s_texture, tc);\n"
-                                 "		fragColor = dither(color * v_color);\n"
+                                 "		if (color.a < 0.5) discard;\n"
+                                 "		fragColor = dither(color * v_color, edge);\n"
                                  "		fragColor.a = float(psxDrawMaskSet);\n"
                                  "	}\n";
 
@@ -862,7 +1018,7 @@ const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
 	"	attribute vec4 a_position;\n"                                                                                \
 	"	attribute vec4 a_texcoord; // uv, color multiplier, dither\n"                                                \
 	"	attribute vec4 a_color;\n"                                                                                   \
-	"	attribute vec4 a_extra; // texcoord.xy ofs, unused.xy\n"                                                     \
+	"	attribute vec4 a_extra; // texcoord offset, scenery phase, wireframe corner bits\n"                           \
 	"	uniform mat4 Projection;\n"                                                                                  \
 	"	const vec2 c_UVFudge = vec2(0.00025, 0.00025);\n"                                                            \
 	"	void main() {\n"                                                                                             \
@@ -870,6 +1026,8 @@ const char *gte_shader_32_rgba = "	uniform sampler2D s_texture;\n"
 	"		v_texcoord = a_texcoord;\n"                                                                                 \
 	"		v_texcoord.xy += a_extra.xy * 0.5;\n"                                                                       \
 	"		v_color = a_color;\n"                                                                                       \
+	"		v_sceneryPhase = (a_extra.z + 120.0) / 240.0;\n" \
+	"		v_wire = mod(floor(a_extra.w / vec3(1.0, 2.0, 4.0)), 2.0);\n" \
 	"		v_color.xyz *= a_texcoord.z;\n"                                                                             \
 	"		v_page_clut.x = fract(a_position.z / 16.0) * 1024.0;\n"                                                     \
 	"		v_page_clut.y = floor(a_position.z / 16.0) * 256.0;\n"                                                      \
@@ -1008,9 +1166,11 @@ internal ShaderID NativeRenderer_Shader_Compile(const char *source, bool isPsxSh
 
 	GLint textureSampler = 0;
 	GLint lutSampler = 1;
+	GLint boostPadSampler = 2;
 	glUseProgram(program);
 	glUniform1iv(glGetUniformLocation(program, "s_texture"), 1, &textureSampler);
 	glUniform1iv(glGetUniformLocation(program, "s_rgLut"), 1, &lutSampler);
+	glUniform1iv(glGetUniformLocation(program, "s_boostPad"), 1, &boostPadSampler);
 	glUseProgram(0);
 
 	return program;
@@ -1032,6 +1192,18 @@ internal void NativeRenderer_GenerateCommonTextures(void)
 
 		glBindTexture(GL_TEXTURE_2D, 0);
 	}
+
+	static const u16 shortcutSign[64 * 64] = {
+#include "../game/rogue/BannedWumpa.inc"
+	};
+	glGenTextures(1, &s_shortcutSignTexture);
+	glBindTexture(GL_TEXTURE_2D, s_shortcutSignTexture);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 64, 64, 0, GL_RGBA, GL_UNSIGNED_SHORT_5_5_5_1, shortcutSign);
+	glBindTexture(GL_TEXTURE_2D, 0);
 
 	glGenTextures(1, &s_rgLutTexture);
 	{
@@ -1058,6 +1230,7 @@ internal void NativeRenderer_CompilePSXShader(GTEShader *sh, const char *source)
 	sh->texelSizeLoc = glGetUniformLocation(sh->shader, "texelSize");
 	sh->texLoc = glGetUniformLocation(sh->shader, "s_texture");
 	sh->lutLoc = glGetUniformLocation(sh->shader, "s_rgLut");
+	sh->skinOriginLoc = glGetUniformLocation(sh->shader, "skinOrigin");
 	sh->psxSemiTransPassLoc = glGetUniformLocation(sh->shader, "psxSemiTransPass");
 	sh->psxDrawMaskSetLoc = glGetUniformLocation(sh->shader, "psxDrawMaskSet");
 	sh->psxTextureOutputStpLoc = glGetUniformLocation(sh->shader, "psxTextureOutputStp");
@@ -1110,13 +1283,16 @@ global_variable const char *ctr_present_vram_shader = "#ifdef VERTEX\n"
                                                       "#ifdef FRAGMENT\n"
                                                       "varying vec2 v_uv;\n"
                                                       "uniform sampler2D s_texture;\n"
+                                                      "uniform bool grayscale;\n"
                                                       "void main() {\n"
                                                       "\tivec2 packedBytes = ivec2(texture2D(s_texture, v_uv).rg * 255.0 + 0.5);\n"
                                                       "\tint pixel = packedBytes.r | (packedBytes.g << 8);\n"
                                                       "\tivec3 color5 = ivec3(pixel & 31, (pixel >> 5) & 31, (pixel >> 10) & 31);\n"
                                                       "\tivec3 color8 = (color5 << 3) | (color5 >> 2);\n"
                                                       "\tfloat stp = float((pixel >> 15) & 1);\n"
-                                                      "\tfragColor = vec4(vec3(color8) / 255.0, stp);\n"
+                                                      "\tvec3 rgb = vec3(color8) / 255.0;\n"
+                                                      "\tif (grayscale) rgb = vec3(dot(rgb, vec3(0.299, 0.587, 0.114)));\n"
+                                                      "\tfragColor = vec4(rgb, stp);\n"
                                                       "}\n"
                                                       "#endif\n";
 
@@ -1133,6 +1309,7 @@ internal void NativeRenderer_InitVRAMPipelines(void)
 
 	s_presentVramShader = NativeRenderer_Shader_Compile(ctr_present_vram_shader, false);
 	s_presentVramSourceRectLoc = glGetUniformLocation(s_presentVramShader, "sourceRect");
+	s_presentVramGrayscaleLoc = glGetUniformLocation(s_presentVramShader, "grayscale");
 
 	glGenVertexArrays(1, &s_vramQuadVAO);
 	glGenBuffers(1, &s_vramQuadVBO);
@@ -1359,9 +1536,11 @@ internal void NativeRenderer_SetShader(const ShaderID shader)
 
 void NativeRenderer_SetTexture(TextureID texture, TexFormat texFormat)
 {
+	GTEShader *shader = NULL;
 	switch (texFormat)
 	{
 	case TF_4_BIT:
+		shader = &s_gteShader4;
 		NativeRenderer_SetShader(s_gteShader4.shader);
 		u_bilinearFilterLoc = s_gteShader4.bilinearFilterLoc;
 		u_projectionLoc = s_gteShader4.projectionLoc;
@@ -1371,6 +1550,7 @@ void NativeRenderer_SetTexture(TextureID texture, TexFormat texFormat)
 		u_psxTextureOutputStpLoc = s_gteShader4.psxTextureOutputStpLoc;
 		break;
 	case TF_8_BIT:
+		shader = &s_gteShader8;
 		NativeRenderer_SetShader(s_gteShader8.shader);
 		u_bilinearFilterLoc = s_gteShader8.bilinearFilterLoc;
 		u_projectionLoc = s_gteShader8.projectionLoc;
@@ -1380,6 +1560,7 @@ void NativeRenderer_SetTexture(TextureID texture, TexFormat texFormat)
 		u_psxTextureOutputStpLoc = s_gteShader8.psxTextureOutputStpLoc;
 		break;
 	case TF_16_BIT:
+		shader = &s_gteShader16;
 		NativeRenderer_SetShader(s_gteShader16.shader);
 		u_bilinearFilterLoc = s_gteShader16.bilinearFilterLoc;
 		u_projectionLoc = s_gteShader16.projectionLoc;
@@ -1389,6 +1570,7 @@ void NativeRenderer_SetTexture(TextureID texture, TexFormat texFormat)
 		u_psxTextureOutputStpLoc = s_gteShader16.psxTextureOutputStpLoc;
 		break;
 	case TF_32_BIT_RGBA:
+		shader = &s_gteShader32Rgba;
 		NativeRenderer_SetShader(s_gteShader32Rgba.shader);
 		u_bilinearFilterLoc = s_gteShader32Rgba.bilinearFilterLoc;
 		u_projectionLoc = s_gteShader32Rgba.projectionLoc;
@@ -1397,6 +1579,12 @@ void NativeRenderer_SetTexture(TextureID texture, TexFormat texFormat)
 		u_psxDrawMaskSetLoc = s_gteShader32Rgba.psxDrawMaskSetLoc;
 		u_psxTextureOutputStpLoc = s_gteShader32Rgba.psxTextureOutputStpLoc;
 		break;
+	}
+	if (shader && (shader->skinOrigin[0] != s_skinOrigin[0] || shader->skinOrigin[1] != s_skinOrigin[1]))
+	{
+		glUniform2f(shader->skinOriginLoc, s_skinOrigin[0], s_skinOrigin[1]);
+		shader->skinOrigin[0] = s_skinOrigin[0];
+		shader->skinOrigin[1] = s_skinOrigin[1];
 	}
 
 	if (g_dbg_texturelessMode)
@@ -2126,7 +2314,7 @@ void NativeRenderer_PresentVRAMRect(int displayX, int displayY, int displayW, in
 	NativeRenderer_EnableDepth(0);
 	NativeRenderer_SetBlendMode(BM_NONE);
 
-	NativeRenderer_DrawVRAMRegion(displayX, displayY, displayW, displayH);
+	NativeRenderer_DrawVRAMRegion(displayX, displayY, displayW, displayH, RogueGame_PresentsEvent(ROGUE_EVENT_OLD_TIMES));
 	glBindVertexArray(0);
 
 	s_previousShader = (ShaderID)-1;

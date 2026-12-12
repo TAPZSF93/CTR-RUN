@@ -1,4 +1,7 @@
 #include "VehCommon.h"
+#ifdef CTR_NATIVE
+#include <rogue_game.h>
+#endif
 
 void VehPhysForce_ConvertSpeedToVec(struct Driver *driver, Vec3 *velocity)
 {
@@ -256,7 +259,11 @@ void VehPhysForce_OnGravity(struct Driver *driver, Vec3 *velocity)
 	// can reach this frame after TeleportSelf clears underDriver and before
 	// fixed collision repopulates it; PS1 low-RAM behavior is no low-gravity
 	// flag, while host C would crash on a null dereference.
-	if ((quadFlags & VEH_PHYS_FORCE_QUAD_LOW_GRAVITY) != 0)
+	if ((quadFlags & VEH_PHYS_FORCE_QUAD_LOW_GRAVITY) != 0
+#ifdef CTR_NATIVE
+	    || RogueGame_RacingEvent(ROGUE_EVENT_ZERO_G)
+#endif
+	)
 	{
 		int scaledGravity = CTR_MipsAddLo(CTR_MipsSll(gravityY, 2), gravityY);
 #if defined(CTR_NATIVE)
@@ -982,6 +989,9 @@ void VehPhysForce_OnApplyForces(struct Thread *thread, struct Driver *driver)
 void VehPhysForce_CollideDrivers(struct Thread *thread, struct Driver *driver)
 {
 	CollStepFlags stepFlagSet = driver->stepFlagSet;
+#ifdef CTR_NATIVE
+	RogueGame_OnBoostPadContact(driver, (stepFlagSet & COLL_STEP_TRIGGER_TURBO_PAD_MASK) != 0);
+#endif
 
 	driver->velocity.x = CTR_MipsSubLo(driver->velocity.x, driver->accel.x);
 	driver->velocity.y = CTR_MipsSubLo(driver->velocity.y, driver->accel.y);

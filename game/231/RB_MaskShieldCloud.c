@@ -481,11 +481,17 @@ void RB_RainCloud_FadeAway(struct Thread *t)
 	inst->scale.x += -0x100;
 	inst->scale.y += -0x100;
 	inst->scale.z += -0x100;
-	rcloud->rainLocal->frameCount = CTR_MipsSubLo(rcloud->rainLocal->frameCount, 2);
+#ifdef CTR_NATIVE
+	if (rcloud->rainLocal != NULL)
+#endif
+		rcloud->rainLocal->frameCount = CTR_MipsSubLo(rcloud->rainLocal->frameCount, 2);
 
 	if (inst->scale.x < 0)
 	{
-		JitPool_Remove(&GAME_TRACKER->JitPools.rain, (struct Item *)rcloud->rainLocal);
+#ifdef CTR_NATIVE
+		if (rcloud->rainLocal != NULL)
+#endif
+			JitPool_Remove(&GAME_TRACKER->JitPools.rain, (struct Item *)rcloud->rainLocal);
 
 		// This thread is now dead
 		t->flags |= THREAD_FLAG_DEAD;
@@ -546,6 +552,9 @@ void RB_RainCloud_ThTick(struct Thread *t)
 			}
 
 			d->heldItemID = HELD_ITEM_ROULETTE;
+#ifdef CTR_NATIVE
+			RogueGame_SetBoxRoll(d, false);
+#endif
 			// Keep the roll five frames from completion until the cloud expires.
 			d->itemRollTimer = 5;
 			d->numHeldItems = 0;
@@ -558,6 +567,9 @@ void RB_RainCloud_ThTick(struct Thread *t)
 		if (rcloud->effect == RAIN_CLOUD_EFFECT_ITEM_ROLL && d->heldItemID != HELD_ITEM_NONE)
 		{
 			d->itemRollTimer = 0;
+#ifdef CTR_NATIVE
+			RogueGame_SetBoxRoll(d, false);
+#endif
 			VehPhysGeneral_SetHeldItem(d);
 		}
 		ThTick_SetAndExec(t, RB_RainCloud_FadeAway);
@@ -575,6 +587,9 @@ void RB_RainCloud_Init(struct Driver *d)
 	if (d->thCloud == NULL)
 	{
 		cloudInst = INSTANCE_BirthWithThread(STATIC_CLOUD, rb_nameCloud, SMALL, OTHER, RB_RainCloud_ThTick, sizeof(struct RainCloud), d->instSelf->thread);
+#ifdef CTR_NATIVE
+		if (!cloudInst) return;
+#endif
 
 		cloudInst->thread->funcThDestroy = PROC_DestroyInstance;
 

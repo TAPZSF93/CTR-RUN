@@ -1,0 +1,22 @@
+services:
+  board:
+    build: .
+    restart: unless-stopped
+    volumes:
+      - scores:/data
+  https:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      CTR_RUN_DOMAIN: ${CTR_RUN_DOMAIN:?Set CTR_RUN_DOMAIN to your public DNS name}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    depends_on:
+      - board
+volumes:
+  scores:
+  certificates:

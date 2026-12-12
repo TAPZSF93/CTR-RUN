@@ -29,8 +29,13 @@ void RB_Warpball_FadeAway(struct Thread *t)
 			d->actionsFlagSet &= ~ACTION_TRACKER_TARGETED;
 		}
 
-		// remove active warpball flag
-		GAME_TRACKER->gameMode1 &= ~WARPBALL_HELD;
+		// Only an orb from the item slot releases the stock pickup reservation.
+#ifdef CTR_NATIVE
+		if ((tw->flags & TRACKER_FLAG_ALL_IN_ORB) == 0)
+#endif
+		{
+			GAME_TRACKER->gameMode1 &= ~WARPBALL_HELD;
+		}
 
 		// This thread is now dead
 		t->flags |= THREAD_FLAG_DEAD;
@@ -709,8 +714,13 @@ void RB_Warpball_ThTick(struct Thread *t)
 			b16 hadTargetPathFlag = tw->flags & TRACKER_FLAG_WARPBALL_TARGET_PATH;
 			TrackerWeaponFlags flagsBeforeHit;
 
-			RB_Hazard_HurtDriver(hitDriver, 2, tw->driverParent, 0);
-			hitDriver->damageColorTimer = 0x1e;
+#ifdef CTR_NATIVE
+			if (!VehPickState_TrySpareShield(hitDriver))
+#endif
+			{
+				RB_Hazard_HurtDriver(hitDriver, 2, tw->driverParent, 0);
+				hitDriver->damageColorTimer = 0x1e;
+			}
 
 			flagsBeforeHit = tw->flags | TRACKER_FLAG_WARPBALL_HIT_DRIVER;
 			tw->flags = flagsBeforeHit;

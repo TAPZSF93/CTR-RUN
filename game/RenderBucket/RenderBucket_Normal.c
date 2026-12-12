@@ -12,6 +12,8 @@ static int RenderBucket_ProjectNormalTriangle(struct RenderBucketDrawContext *ct
 		RenderBucket_LoadPrimRTPS(ctx, reuseFirstVertex);
 	else
 		RenderBucket_LoadPrimRTPT(ctx);
+	if (RenderBucket_HiddenRacerTriangle(ctx))
+		return 0;
 	shouldDraw = (s32)((u32)CFC2(31) << 13) >= 0;
 	if (shouldDraw != 0 && (s32)(command << 3) < 0)
 	{

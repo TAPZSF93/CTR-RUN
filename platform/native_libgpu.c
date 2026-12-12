@@ -13,6 +13,7 @@
 #include <platform/native_perf.h>
 #include <gpu.h>
 #include <platform.h>
+#include <rogue_game.h>
 
 #include <string.h>
 
@@ -177,6 +178,10 @@ DISPENV *PutDispEnv(DISPENV *env)
 DRAWENV *PutDrawEnv(DRAWENV *env)
 {
 	memcpy(&activeDrawEnv, env, sizeof(DRAWENV));
+	if (env->isbg)
+	{
+		RogueGame_ApplySceneryClear(RogueGame_SceneryPaint(RogueGame_SceneryEvent()), &activeDrawEnv.r0, &activeDrawEnv.g0, &activeDrawEnv.b0);
+	}
 	return 0;
 }
 

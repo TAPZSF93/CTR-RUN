@@ -51,6 +51,14 @@ s32 DecalFont_GetLineWidth(char *str, s16 fontType)
 	return (s16)DecalFont_GetLineWidthStrlen(str, -1, fontType);
 }
 
+static const Color *DecalFont_Palette(unsigned style)
+{
+#ifdef CTR_NATIVE
+	static const Color pink[4] = {{255, 121, 183}, {255, 121, 183}, {217, 64, 137}, {217, 64, 137}};
+	if (style == PINK) return pink;
+#endif
+	return (const Color *)FONT_COLORS[style];
+}
 
 void DecalFont_DrawLineStrlen(char *str, s16 len, s16 posX, s16 posY, s16 fontType, s16 flags)
 {
@@ -67,13 +75,14 @@ void DecalFont_DrawLineStrlen(char *str, s16 len, s16 posX, s16 posY, s16 fontTy
 	}
 
 	flags &= 0xfff;
+	const Color *palette = DecalFont_Palette(flags);
 	for (character = (u8 *)str; *character != 0 && len != 0; character++, len--)
 	{
 		s16 extraX = 0;
 		u16 iconID = 0xff;
 		s16 extraY = 0;
 		s16 iconGroupID = FONT_ICON_GROUP[fontType];
-		Color *colors = (Color *)FONT_COLORS[flags];
+		const Color *colors = palette;
 		s16 charWidth = FONT_CHAR_WIDTH[fontType];
 		s16 iconScale = FP(1.0);
 		s32 rawCode = *character;
@@ -90,7 +99,7 @@ void DecalFont_DrawLineStrlen(char *str, s16 len, s16 posX, s16 posY, s16 fontTy
 			iconScale = FONT_BUTTON_SCALE[fontType];
 			extraY = FONT_BUTTON_HEIGHT[fontType];
 			charWidth = FONT_CHAR_WIDTH[fontType] + FONT_BUTTON_WIDTH[fontType];
-			colors = (Color *)FONT_COLORS[GRAY];
+			colors = (const Color *)FONT_COLORS[GRAY];
 		}
 
 		c = rawCode;

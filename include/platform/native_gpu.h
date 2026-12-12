@@ -15,6 +15,7 @@ enum
 {
 	// Native per-triangle metadata in unused texture page bits.
 	NATIVE_KART_PAINT_TAG = 0x8800,
+	NATIVE_NITRO_PAINT_TAG = 0x7800,
 	NATIVE_KART_PAINT_SLOT_SHIFT = 12,
 	NATIVE_KART_PAINT_MASK = 0xf800,
 };

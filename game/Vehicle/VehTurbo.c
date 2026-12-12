@@ -214,7 +214,13 @@ void VehTurbo_ThTick(struct Thread *turboThread)
 			turbo->inst->flags &= ~REFLECTIVE;
 		}
 
-		VehGteSetRotTransMatrix(&instanceDriver->matrix);
+#ifdef CTR_NATIVE
+		MATRIX turned;
+		const MATRIX *exhaustMatrix = RogueGame_RacerDrawMatrix(instanceDriver, &turned);
+#else
+		const MATRIX *exhaustMatrix = &instanceDriver->matrix;
+#endif
+		VehGteSetRotTransMatrix(exhaustMatrix);
 
 		fireSize = (int)turbo->fireSize;
 		if (TURBO_FIRE_SIZE_MAX < (int)turbo->fireSize)
@@ -227,15 +233,15 @@ void VehTurbo_ThTick(struct Thread *turboThread)
 		}
 
 		// matrix of first turbo instance
-		instance->matrix.m[0][0] = (s16)(instanceDriver->matrix.m[0][0] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		instance->matrix.m[0][1] = (s16)(instanceDriver->matrix.m[0][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		instance->matrix.m[0][2] = (s16)(instanceDriver->matrix.m[0][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		instance->matrix.m[1][0] = (s16)(instanceDriver->matrix.m[1][0] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		instance->matrix.m[1][1] = (s16)(instanceDriver->matrix.m[1][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		instance->matrix.m[1][2] = (s16)(instanceDriver->matrix.m[1][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		instance->matrix.m[2][0] = (s16)(instanceDriver->matrix.m[2][0] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		instance->matrix.m[2][1] = (s16)(instanceDriver->matrix.m[2][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		instance->matrix.m[2][2] = (s16)(instanceDriver->matrix.m[2][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		instance->matrix.m[0][0] = (s16)(exhaustMatrix->m[0][0] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		instance->matrix.m[0][1] = (s16)(exhaustMatrix->m[0][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		instance->matrix.m[0][2] = (s16)(exhaustMatrix->m[0][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		instance->matrix.m[1][0] = (s16)(exhaustMatrix->m[1][0] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		instance->matrix.m[1][1] = (s16)(exhaustMatrix->m[1][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		instance->matrix.m[1][2] = (s16)(exhaustMatrix->m[1][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		instance->matrix.m[2][0] = (s16)(exhaustMatrix->m[2][0] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		instance->matrix.m[2][1] = (s16)(exhaustMatrix->m[2][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		instance->matrix.m[2][2] = (s16)(exhaustMatrix->m[2][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
 
 		MTC2(((u32)(driver->instSelf->scale.x * TURBO_FIRE_LEFT_X_NUMERATOR >> TURBO_FIRE_LEFT_X_SHIFT) & 0xffff) |
 		         ((u32)(driver->instSelf->scale.y * TURBO_FIRE_Y_NUMERATOR >> TURBO_FIRE_Y_SHIFT) << 16),
@@ -247,16 +253,16 @@ void VehTurbo_ThTick(struct Thread *turboThread)
 
 		// matrix of second turbo instance, negate X axis
 		// NOTE(aalhendi): Naming the first product leaves the secondary-instance load in the retail multiply latency slot.
-		firstSecondaryMatrixElement = -(int)instanceDriver->matrix.m[0][0] * fireSize;
+		firstSecondaryMatrixElement = -(int)exhaustMatrix->m[0][0] * fireSize;
 		turbo->inst->matrix.m[0][0] = (s16)(firstSecondaryMatrixElement >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		turbo->inst->matrix.m[0][1] = (s16)(instanceDriver->matrix.m[0][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		turbo->inst->matrix.m[0][2] = (s16)(instanceDriver->matrix.m[0][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		turbo->inst->matrix.m[1][0] = (s16)(-(int)instanceDriver->matrix.m[1][0] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		turbo->inst->matrix.m[1][1] = (s16)(instanceDriver->matrix.m[1][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		turbo->inst->matrix.m[1][2] = (s16)(instanceDriver->matrix.m[1][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		turbo->inst->matrix.m[2][0] = (s16)(-(int)instanceDriver->matrix.m[2][0] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		turbo->inst->matrix.m[2][1] = (s16)(instanceDriver->matrix.m[2][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
-		turbo->inst->matrix.m[2][2] = (s16)(instanceDriver->matrix.m[2][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		turbo->inst->matrix.m[0][1] = (s16)(exhaustMatrix->m[0][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		turbo->inst->matrix.m[0][2] = (s16)(exhaustMatrix->m[0][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		turbo->inst->matrix.m[1][0] = (s16)(-(int)exhaustMatrix->m[1][0] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		turbo->inst->matrix.m[1][1] = (s16)(exhaustMatrix->m[1][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		turbo->inst->matrix.m[1][2] = (s16)(exhaustMatrix->m[1][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		turbo->inst->matrix.m[2][0] = (s16)(-(int)exhaustMatrix->m[2][0] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		turbo->inst->matrix.m[2][1] = (s16)(exhaustMatrix->m[2][1] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
+		turbo->inst->matrix.m[2][2] = (s16)(exhaustMatrix->m[2][2] * fireSize >> TURBO_FIRE_MATRIX_SCALE_SHIFT);
 
 		MTC2(((u32)(driver->instSelf->scale.x * TURBO_FIRE_RIGHT_X_NUMERATOR >> TURBO_FIRE_RIGHT_X_SHIFT) & 0xffff) |
 		         ((u32)(driver->instSelf->scale.y * TURBO_FIRE_Y_NUMERATOR >> TURBO_FIRE_Y_SHIFT) << 16),
@@ -265,6 +271,19 @@ void VehTurbo_ThTick(struct Thread *turboThread)
 		CTR_PSX_GTE_PIPELINE_DELAY();
 		gte_rt();
 		VEH_TURBO_STORE_TRANSLATION(&turbo->inst->matrix.t[0]);
+#ifdef CTR_NATIVE
+		int kartScale = RogueGame_RacerScale(instanceDriver, NULL);
+		if (kartScale != ROGUE_DRAW_SCALE_ONE)
+		{
+			// Keep each flame attached to its exhaust on the scaled chassis.
+			for (int axis = 0; axis < 3; axis++)
+			{
+				s32 center = instanceDriver->matrix.t[axis];
+				instance->matrix.t[axis] = center + (instance->matrix.t[axis] - center) * kartScale / ROGUE_DRAW_SCALE_ONE;
+				turbo->inst->matrix.t[axis] = center + (turbo->inst->matrix.t[axis] - center) * kartScale / ROGUE_DRAW_SCALE_ONE;
+			}
+		}
+#endif
 
 		// decrease turbo visibility cooldown by elapsed milliseconds per frame, ~32
 		elapsedTime = turbo->fireVisibilityCooldown - GAME_TRACKER->elapsedTimeMS;

@@ -366,6 +366,9 @@
 
 #ifdef CTR_NATIVE
 #include "rogue/RogueGame.c"
+#include "rogue/RogueCrateRain.c"
+#include "rogue/RoguePads.c"
+#include "rogue/RogueCosmetics.c"
 #endif
 
 #endif

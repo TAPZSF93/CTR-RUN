@@ -476,6 +476,9 @@ LAB_Characters_DrawWindows_Loop:
 
 	// set modelPtr in Instance
 	driverInst->model = model;
+#ifdef CTR_NATIVE
+	if (playerIndex == 0 && RogueGame_IsCharacterSelect()) RogueGame_SetPreviewModel(*currCharacterID);
+#endif
 
 	// CameraDC, freecam mode
 	GAME_TRACKER->cameraDC[indexOrSlideFactor].cameraMode = CAMERA_MODE_FREECAM;
@@ -928,7 +931,7 @@ void MM_Characters_MenuProc(struct RectMenu *unused)
 #ifdef CTR_NATIVE
 		if (RogueGame_IsCharacterSelect())
 		{
-			RogueGame_CharacterSelectEngine(MM_GAME_BUTTON_TAPS[0]);
+			RogueGame_CharacterSelectOptions(MM_GAME_BUTTON_TAPS[0], GAME_CHARACTER_IDS[0]);
 		}
 #endif
 		break;
@@ -947,7 +950,7 @@ void MM_Characters_MenuProc(struct RectMenu *unused)
 #ifdef CTR_NATIVE
 			if (RogueGame_IsCharacterSelect())
 			{
-				bool confirmed = MM_CHARACTER_SELECT_EXITS_FORWARD != 0;
+				bool confirmed = MM_CHARACTER_SELECT_EXITS_FORWARD != 0 && RogueGame_CanConfirmCharacterSelect();
 				int character = GAME_CHARACTER_IDS[0];
 				MM_Characters_HideDrivers();
 				if (!RogueGame_IsActive())

@@ -35,7 +35,8 @@ static void PickupBots_RogueInit(unsigned id)
 	{
 	case RIPPER_ROO: source = data.BossWeaponRoo; break;
 	case PAPU_PAPU: source = data.BossWeaponPapu; break;
-	case KOMODO_JOE: source = data.BossWeaponJoe; break;
+	case KOMODO_JOE:
+	case N_TROPY: source = data.BossWeaponJoe; break;
 	case PINSTRIPE: source = data.BossWeaponPinstripe; break;
 	case NITROS_OXIDE: source = data.BossWeaponOxide; break;
 	case FAKE_CRASH: source = fakeCrash; break;
@@ -361,7 +362,7 @@ static inline struct MetaDataBOSS *PickupBots_GetInitialBossMeta(void)
 static inline int PickupBots_BossCheckpointDistance(struct GameTracker *gGT, unsigned checkpoint)
 {
 #ifdef CTR_NATIVE
-	if (rogueActiveWeapons != NULL)
+	if (rogueActiveWeapons != NULL && !RogueGame_IsCampaignBoss())
 	{
 		// Rival weapon stages follow the current lap's progress. Retail checkpoint
 		// indices refer to the boss's home track and can be out of bounds here.
@@ -739,6 +740,27 @@ BossCooldown:
 }
 
 #ifdef CTR_NATIVE
+static void PickupBots_UpdateOldTimes(struct GameTracker *gt)
+{
+	if (gt->gameMode1 & (START_OF_RACE | END_OF_RACE | PAUSE_ALL)) return;
+	for (unsigned id = 1; id <= RogueGame_OpponentCount(); id++)
+	{
+		struct Driver *bot = gt->drivers[id];
+		if (!bot || !bot->instSelf || bot->heldItemID != HELD_ITEM_BOMB_3X || !bot->numHeldItems ||
+		    bot->botData.weaponCooldown || bot->instBombThrow || bot->instTntRecv || bot->clockReceive ||
+		    (bot->actionsFlagSet & ACTION_RACE_FINISHED) || (bot->botData.botFlags & BOT_FLAG_DAMAGE_ACTIVE))
+			continue;
+
+		int flags = bot->driverRank == 0 ? PICKUPBOTS_SHOOT_FLAG_BACKWARD : 0;
+		VehPickupItem_ShootNow(bot, PICKUPBOTS_SHOOT_ID_BOMB_MISSILE, flags);
+		if (bot->instBombThrow)
+		{
+			if (--bot->numHeldItems == 0) bot->heldItemID = HELD_ITEM_NONE;
+			PickupBots_SetCooldown(bot);
+		}
+	}
+}
+
 static void PickupBots_UpdateAdvanced(struct GameTracker *gGT)
 {
 	struct Driver *player = gGT->drivers[0];
@@ -818,6 +840,11 @@ void PickupBots_Update(void)
 	struct GameTracker *gGT;
 
 #ifdef CTR_NATIVE
+	if (RogueGame_IsOldTimes())
+	{
+		PickupBots_UpdateOldTimes(initialGT);
+		return;
+	}
 	if (RogueGame_IsActive() && (initialGT->gameMode1 & END_OF_RACE) == 0 &&
 	    initialGT->elapsedEventTime >= PICKUPBOTS_UPDATE_NEGATIVE_MODE_START_DELAY)
 	{
@@ -834,6 +861,7 @@ void PickupBots_Update(void)
 			return;
 		}
 	}
+	if (RogueGame_IsCampaignBoss()) return;
 #endif
 
 	if ((initialGT->numBotsNextGame == 0) || (initialGT->elapsedEventTime < PICKUPBOTS_UPDATE_START_DELAY))

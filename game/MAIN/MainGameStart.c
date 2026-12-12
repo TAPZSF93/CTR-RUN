@@ -1,4 +1,8 @@
 #include <common.h>
+#include <namespace_DotLights.h>
+#ifdef CTR_NATIVE
+#include <rogue_game.h>
+#endif
 
 void MainGameStart_Initialize(struct GameTracker *gGT, b32 boolStopAudio)
 {
@@ -15,7 +19,7 @@ void MainGameStart_Initialize(struct GameTracker *gGT, b32 boolStopAudio)
 	}
 	else
 	{
-		gGT->trafficLightsTimer = 0xf00;
+		gGT->trafficLightsTimer = DOT_LIGHT_TIMER_HIDE;
 		gameModeFlag = gGT->gameMode1 | START_OF_RACE;
 	}
 
@@ -32,4 +36,7 @@ void MainGameStart_Initialize(struct GameTracker *gGT, b32 boolStopAudio)
 	}
 
 	VehBirth_TeleportAll(gGT, VEH_BIRTH_SPAWN_INIT_RACE_STATE);
+#ifdef CTR_NATIVE
+	RogueGame_ApplyGridInvisibility(gGT);
+#endif
 }

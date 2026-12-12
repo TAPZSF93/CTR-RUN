@@ -903,6 +903,8 @@ void VehPickupItem_ShootNow(struct Driver *d, s32 weaponID, s32 flags)
 			{
 				continue;
 			}
+			if (GAME_TRACKER->drivers[i] != d && VehPickState_TrySpareShield(GAME_TRACKER->drivers[i]))
+				continue;
 #endif
 			GAME_TRACKER->drivers[i]->clockFlash = CLOCK_FLASH_FRAMES;
 			victim = GAME_TRACKER->drivers[i];
@@ -914,6 +916,9 @@ void VehPickupItem_ShootNow(struct Driver *d, s32 weaponID, s32 flags)
 			{
 				if (RB_Hazard_HurtDriver(victim, CLOCK_HURT_REASON, 0, 0) != 0)
 				{
+#ifdef CTR_NATIVE
+					RogueGame_ScoreItemHit(d, victim);
+#endif
 					if (d->numWumpas >= DRIVER_WUMPA_JUICED_COUNT)
 					{
 						GAME_TRACKER->drivers[i]->clockReceive = CLOCK_HURT_DURATION_JUICED;
@@ -1082,6 +1087,9 @@ void VehPickupItem_ShootNow(struct Driver *d, s32 weaponID, s32 flags)
 		tw->nodeNextIndex = tw->nodeCurrIndex;
 		tw->ptrNodeCurr = &checkpoints[tw->nodeCurrIndex];
 		tw->flags = 0;
+#ifdef CTR_NATIVE
+		tw->flags |= flags & TRACKER_FLAG_ALL_IN_ORB;
+#endif
 		tw->pathProgress = 0;
 
 		if (d->numWumpas >= DRIVER_WUMPA_JUICED_COUNT)

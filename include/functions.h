@@ -1196,6 +1196,9 @@ b32 VehPickupItem_MaskBoolGoodGuy(struct Driver *d);
 int RB_Hazard_HurtDriver(struct Driver *driverVictim, int damageType, struct Driver *driverAttacker, int reason);
 void VehPickupItem_ShootNow(struct Driver *d, s32 weaponID, s32 flags);
 int VehPickState_NewState(struct Driver *victimDriver, int damageType, struct Driver *attackDriver, int reason);
+#ifdef CTR_NATIVE
+bool VehPickState_TrySpareShield(struct Driver *victimDriver);
+#endif
 void RB_Follower_Init(struct Driver *d, struct Thread *mineTh);
 void VehPhysForce_CounterSteer(struct Driver *driver);
 b32 LOAD_IsOpen_AdvHub(void);

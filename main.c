@@ -139,6 +139,8 @@ static int NativeArg_IsVersion(const char *arg)
 int main(int argc, char *argv[])
 {
 	bool rogueLaunch = false;
+	bool explicitSeed = false;
+	bool eventTest = false;
 	uint32_t rogueSeed = 0;
 	int rogueCharacter = CRASH_BANDICOOT;
 	for (int argIndex = 1; argIndex < argc; argIndex++)
@@ -153,18 +155,19 @@ int main(int argc, char *argv[])
 		{
 			rogueLaunch = true;
 			rogueSeed = (uint32_t)SDL_GetPerformanceCounter();
+			explicitSeed = false;
+			eventTest = false;
 		}
 		else if (seedValue != NULL)
 		{
-			char *end;
-			unsigned long long seed = strtoull(seedValue, &end, 10);
-			if (*seedValue < '0' || *seedValue > '9' || *end != '\0' || seed > UINT32_MAX)
+			explicitSeed = true;
+			eventTest = strncmp(arg, "--rogue-circuit=", sizeof("--rogue-circuit=") - 1) == 0;
+			if (!RogueRun_ParseSeed(seedValue, &rogueSeed))
 			{
 				fprintf(stderr, "Use --ctr-run=SEED with a decimal seed from 0 to 4294967295.\n");
 				return 1;
 			}
 			rogueLaunch = true;
-			rogueSeed = (uint32_t)seed;
 		}
 		else if (strncmp(arg, "--rogue-character=", sizeof("--rogue-character=") - 1) == 0)
 		{
@@ -187,7 +190,7 @@ int main(int argc, char *argv[])
 
 	if (rogueLaunch)
 	{
-		RogueGame_QueueLaunch(rogueSeed, rogueCharacter);
+		RogueGame_QueueLaunch(rogueSeed, rogueCharacter, explicitSeed, eventTest);
 	}
 
 	printf("[CTR Native] Starting...\n");

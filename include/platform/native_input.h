@@ -18,6 +18,7 @@ struct PlatformInputPadSnapshot
 int Platform_InputInit(void);
 void Platform_InputShutdown(void);
 void Platform_InputUpdate(void);
+bool Platform_InputHasGamepad(int slot);
 void Platform_InputControllerAdded(int deviceIndex);
 void Platform_InputControllerRemoved(int instanceId);
 int Platform_InputCycleKeyboardController(void);

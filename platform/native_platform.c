@@ -1,4 +1,6 @@
 #include <platform.h>
+#include <rogue_daily.h>
+#include <rogue_game.h>
 
 #include <macros.h>
 
@@ -276,6 +278,7 @@ void Platform_Shutdown(void)
 	}
 
 	s_platformInitialized = 0;
+	Daily_Shutdown();
 #if defined(CTR_INTERNAL)
 	NativeRenderer_FinishGpuMeasurements();
 	NativePerf_Shutdown();
@@ -453,6 +456,11 @@ void Platform_PollHostEvents(void)
 			char down = (event.type == SDL_EVENT_KEY_UP) ? 0 : 1;
 
 			Platform_UpdateHostAltKeyState(key, down);
+
+			if (down && !event.key.repeat && !s_hostAltKeyState && RogueGame_HandleSeedKey(key))
+			{
+				break;
+			}
 
 			if (key == SDL_SCANCODE_F11)
 			{

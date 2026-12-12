@@ -32,6 +32,9 @@ void UI_RaceStart_IntroText1P(void)
 	char trackText[24];
 	RECT rect;
 	Color color;
+#ifdef CTR_NATIVE
+	s16 cardBannerExtra = 0;
+#endif
 
 	gGT = GAME_TRACKER;
 	gameMode = gGT->gameMode1;
@@ -96,9 +99,25 @@ title_selected:
 
 #ifdef CTR_NATIVE
 		char *event = RogueGame_RaceEventName();
-		DecalFont_DrawLine(event != NULL ? event : GAME_LANGUAGE_STRINGS[textID],
+		char *cosmetic = RogueGame_ComboCosmeticName();
+		DecalFont_DrawLine(cosmetic ? "COMBO EVENT" : event != NULL ? event : GAME_LANGUAGE_STRINGS[textID],
 		                   (s16)((u16)pushBuffer->rect.x + (((s32)((u32)(u16)pushBuffer->rect.w << 16)) >> 17)),
 		                   (s16)((u16)pushBuffer->rect.y - nonCupOffset), FONT_BIG, JUSTIFY_CENTER | ORANGE);
+		bool corners = RogueGame_RacingEvent(ROGUE_EVENT_NO_CUTTING_CORNERS);
+		s16 center = pushBuffer->rect.x + pushBuffer->rect.w / 2;
+		s16 ruleY = pushBuffer->rect.y - nonCupOffset + 18;
+		if (cosmetic)
+		{
+			RogueGame_DrawComboNames(center, ruleY, WHITE);
+			ruleY += 20;
+			cardBannerExtra += 20;
+		}
+		if (corners || RogueGame_RacingEvent(ROGUE_EVENT_OXIDE_CALLING_CARD))
+		{
+			DecalFont_DrawLine(corners ? "TAKE A MARKED SHORTCUT THIS RACE" : "BEAT OXIDE TO HALFWAY", center, ruleY, FONT_SMALL, JUSTIFY_CENTER | WHITE);
+			DecalFont_DrawLine(corners ? "AND LOSE ALL BANKED WUMPA" : "THEN WIN THE RACE FOR 20 WUMPA", center, ruleY + 10, FONT_SMALL, JUSTIFY_CENTER | WHITE);
+			cardBannerExtra += 18;
+		}
 #else
 		DecalFont_DrawLine(GAME_LANGUAGE_STRINGS[textID], (s16)((u16)pushBuffer->rect.x + (((s32)((u32)(u16)pushBuffer->rect.w << 16)) >> 17)),
 		                   (s16)((u16)pushBuffer->rect.y - nonCupOffset), FONT_BIG, JUSTIFY_CENTER | ORANGE);
@@ -116,6 +135,9 @@ title_selected:
 	dividerTopOffset = titleTransition - UI_RACE_START_DIVIDER_TOP_Y_OFFSET;
 	rect.x = pushBuffer->rect.x;
 	rect.y = (u16)pushBuffer->rect.y - dividerTopOffset;
+#ifdef CTR_NATIVE
+	rect.y += cardBannerExtra;
+#endif
 	rect.w = pushBuffer->rect.w;
 	rect.h = UI_RACE_START_DIVIDER_HEIGHT;
 	CTR_Box_DrawSolidBox(&rect, &color, GAME_TRACKER->backBuffer->otMem.uiOT, &GAME_TRACKER->backBuffer->primMem);
@@ -135,6 +157,9 @@ title_selected:
 	rect.y = (u16)pushBuffer->rect.y - titleTransition;
 	rect.w = pushBuffer->rect.w;
 	rect.h = UI_RACE_START_BAR_HEIGHT;
+#ifdef CTR_NATIVE
+	rect.h += cardBannerExtra;
+#endif
 	CTR_Box_DrawSolidBox(&rect, &color, GAME_TRACKER->backBuffer->otMem.uiOT, &GAME_TRACKER->backBuffer->primMem);
 
 	rect.x = pushBuffer->rect.x;

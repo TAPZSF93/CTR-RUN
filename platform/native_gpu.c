@@ -8,6 +8,7 @@
 #include "platform/native_gpu.h"
 
 #include <platform.h>
+#include <rogue_game.h>
 
 #include <SDL3/SDL.h>
 
@@ -618,6 +619,23 @@ void MakeTexcoordQuadZero(GrVertex *vertex, u8 dither)
 	vertex[3].clut = 0;
 }
 
+static struct NativePacketPaint nativePacketPaint = {NATIVE_ALPHA_STOCK};
+
+static inline void NativeGpu_SetVertexEffect(GrVertex *vertex)
+{
+	vertex->a = nativePacketPaint.alpha;
+	vertex->sceneryPhase = nativePacketPaint.phase;
+	vertex->wireCorner = 0;
+	if (vertex->a == NATIVE_ALPHA_COMBO_EXHAUST)
+	{
+		const Color tint = DecalFont_Palette(nativePacketPaint.phase)[0];
+		unsigned brightness = SDL_max(vertex->r, SDL_max(vertex->g, vertex->b));
+		vertex->r = tint.r * brightness / 255;
+		vertex->g = tint.g * brightness / 255;
+		vertex->b = tint.b * brightness / 255;
+	}
+}
+
 void MakeColourNoShade(GrVertex *vertex, int n)
 {
 	--n;
@@ -626,7 +644,7 @@ void MakeColourNoShade(GrVertex *vertex, int n)
 		vertex[n].r = 128;
 		vertex[n].g = 128;
 		vertex[n].b = 128;
-		vertex[n].a = 255;
+		NativeGpu_SetVertexEffect(&vertex[n]);
 		--n;
 	}
 }
@@ -644,22 +662,22 @@ void MakeColourLine(GrVertex *vertex, bool shadeTexOn, u8 *col0, u8 *col1)
 	vertex[0].r = col0[0];
 	vertex[0].g = col0[1];
 	vertex[0].b = col0[2];
-	vertex[0].a = 255;
+	NativeGpu_SetVertexEffect(&vertex[0]);
 
 	vertex[1].r = col1[0];
 	vertex[1].g = col1[1];
 	vertex[1].b = col1[2];
-	vertex[1].a = 255;
+	NativeGpu_SetVertexEffect(&vertex[1]);
 
 	vertex[2].r = col1[0];
 	vertex[2].g = col1[1];
 	vertex[2].b = col1[2];
-	vertex[2].a = 255;
+	NativeGpu_SetVertexEffect(&vertex[2]);
 
 	vertex[3].r = col0[0];
 	vertex[3].g = col0[1];
 	vertex[3].b = col0[2];
-	vertex[3].a = 255;
+	NativeGpu_SetVertexEffect(&vertex[3]);
 }
 
 void MakeColourTriangle(GrVertex *vertex, bool shadeTexOn, u8 *col0, u8 *col1, u8 *col2)
@@ -677,17 +695,17 @@ void MakeColourTriangle(GrVertex *vertex, bool shadeTexOn, u8 *col0, u8 *col1, u
 	vertex[0].r = col0[0];
 	vertex[0].g = col0[1];
 	vertex[0].b = col0[2];
-	vertex[0].a = 255;
+	NativeGpu_SetVertexEffect(&vertex[0]);
 
 	vertex[1].r = col1[0];
 	vertex[1].g = col1[1];
 	vertex[1].b = col1[2];
-	vertex[1].a = 255;
+	NativeGpu_SetVertexEffect(&vertex[1]);
 
 	vertex[2].r = col2[0];
 	vertex[2].g = col2[1];
 	vertex[2].b = col2[2];
-	vertex[2].a = 255;
+	NativeGpu_SetVertexEffect(&vertex[2]);
 }
 
 void MakeColourQuad(GrVertex *vertex, bool shadeTexOn, u8 *col0, u8 *col1, u8 *col2, u8 *col3)
@@ -706,22 +724,22 @@ void MakeColourQuad(GrVertex *vertex, bool shadeTexOn, u8 *col0, u8 *col1, u8 *c
 	vertex[0].r = col0[0];
 	vertex[0].g = col0[1];
 	vertex[0].b = col0[2];
-	vertex[0].a = 255;
+	NativeGpu_SetVertexEffect(&vertex[0]);
 
 	vertex[1].r = col1[0];
 	vertex[1].g = col1[1];
 	vertex[1].b = col1[2];
-	vertex[1].a = 255;
+	NativeGpu_SetVertexEffect(&vertex[1]);
 
 	vertex[2].r = col2[0];
 	vertex[2].g = col2[1];
 	vertex[2].b = col2[2];
-	vertex[2].a = 255;
+	NativeGpu_SetVertexEffect(&vertex[2]);
 
 	vertex[3].r = col3[0];
 	vertex[3].g = col3[1];
 	vertex[3].b = col3[2];
-	vertex[3].a = 255;
+	NativeGpu_SetVertexEffect(&vertex[3]);
 }
 
 void TriangulateQuad()
@@ -811,10 +829,12 @@ internal void AddSplit(bool semiTrans, bool textured, bool framebufferFeedback)
 
 	GPUDrawSplit *curSplit = &s_gpu.splits[s_gpu.splitIndex];
 
-	BlendMode blendMode = semiTrans ? GET_TPAGE_BLEND(tpage) : BM_NONE;
+	// Ghost is an outfit blend for every visible texel, independent of the texture's PS1 STP bit.
+	bool ghost = nativePacketPaint.alpha == NATIVE_ALPHA_GHOST;
+	BlendMode blendMode = ghost ? BM_AVERAGE : semiTrans ? GET_TPAGE_BLEND(tpage) : BM_NONE;
 	TexFormat texFormat = GetTPageFormat(tpage);
 	TextureID textureId = textured ? NativeRenderer_GetVRAMTexture() : NativeRenderer_GetWhiteTexture();
-	bool psxTexturedSemiTrans = semiTrans && textured && s_gpu.overrideTexture == 0;
+	bool psxTexturedSemiTrans = !ghost && semiTrans && textured && s_gpu.overrideTexture == 0;
 	// NOTE(aalhendi): PS1 framebuffer bit 15 follows sampled texture STP for
 	// textured draws unless E6 forces it. Recursive screen-copy effects depend
 	// on this bit surviving after the blended textured pass.
@@ -1366,7 +1386,7 @@ internal int ProcessGouraudLines(P_TAG *polyTag)
 
 internal bool NativeGpu_HasKartPaint(u16 page)
 {
-	return (page & NATIVE_KART_PAINT_TAG) == NATIVE_KART_PAINT_TAG;
+	return (page & NATIVE_KART_PAINT_TAG) == NATIVE_KART_PAINT_TAG || (page & NATIVE_KART_PAINT_MASK) == NATIVE_NITRO_PAINT_TAG;
 }
 
 internal u16 NativeGpu_TriangleTexturePage(u16 page)
@@ -1376,17 +1396,20 @@ internal u16 NativeGpu_TriangleTexturePage(u16 page)
 
 internal void NativeGpu_ApplyKartPaint(GrVertex *vertices, u16 taggedPage)
 {
-	if (!NativeGpu_HasKartPaint(taggedPage))
+	if (!NativeGpu_HasKartPaint(taggedPage) ||
+	    nativePacketPaint.alpha == NATIVE_ALPHA_WIREFRAME || nativePacketPaint.alpha == NATIVE_ALPHA_TEXTURELESS ||
+	    nativePacketPaint.alpha == NATIVE_ALPHA_NEBULA || nativePacketPaint.alpha == NATIVE_ALPHA_GHOST ||
+	    nativePacketPaint.alpha == NATIVE_ALPHA_BOOST_PAD || nativePacketPaint.alpha == NATIVE_ALPHA_WUMPA_FRUIT)
 	{
 		return;
 	}
 	unsigned slot = (taggedPage >> NATIVE_KART_PAINT_SLOT_SHIFT) & 7;
-	unsigned raceTime = (unsigned)SDL_max(GAME_TRACKER->elapsedEventTime, 0);
 	// Spectator's paint shader uses the otherwise unused vertex alpha for the hue.
-	u8 hue = ((u64)raceTime * 3u / 64u + slot * 30u) % 240u;
+	u8 paint = (taggedPage & NATIVE_KART_PAINT_MASK) == NATIVE_NITRO_PAINT_TAG ? NATIVE_ALPHA_NITRO : RogueGame_DiscoHue(slot);
+	if (paint >= NATIVE_ALPHA_COMBO_EXHAUST && paint <= NATIVE_ALPHA_BOOST_PAD) paint = NATIVE_ALPHA_COMBO_EXHAUST - 1;
 	for (int i = 0; i < 3; i++)
 	{
-		vertices[i].a = hue;
+		vertices[i].a = paint;
 	}
 }
 
@@ -1846,6 +1869,8 @@ internal int ProcessPsyXPrims(P_TAG *polyTag)
 int ParsePrimitive(P_TAG *polyTag)
 {
 	const int primType = polyTag->code & 0xF0;
+	nativePacketPaint = RogueGame_PacketPaint(&polyTag->pad0);
+	unsigned firstVertex = s_gpu.vertexIndex;
 
 	int primLength = 0;
 	bool handledZeroLength = false;
@@ -1914,7 +1939,9 @@ int ParsePrimitive(P_TAG *polyTag)
 			{
 				DrawAllSplits();
 			}
-			ClearImage(&rect, fill->r0, fill->g0, fill->b0);
+			u8 r = fill->r0, g = fill->g0, b = fill->b0;
+			RogueGame_ApplySceneryClear(nativePacketPaint, &r, &g, &b);
+			ClearImage(&rect, r, g, b);
 			primLength = 3;
 		}
 		break;
@@ -1970,6 +1997,21 @@ int ParsePrimitive(P_TAG *polyTag)
 		break;
 		// default:
 		//	NATIVE_GPU_ERROR("got %0x primitive\n", primType);
+	}
+
+	if (nativePacketPaint.alpha == NATIVE_ALPHA_WIREFRAME && (primType == 0x20 || primType == 0x30))
+	{
+		unsigned count = s_gpu.vertexIndex - firstVertex;
+		if (count == 3 || count == 6)
+		{
+			// Each bit selects one barycentric component. Keep the shared quad
+			// diagonal out of the outline by setting its component to one.
+			static const s8 triangle[] = {1, 2, 4};
+			static const s8 quad[] = {1, 3, 5, 5, 6, 4};
+			const s8 *corners = count == 3 ? triangle : quad;
+			for (unsigned i = 0; i < count; i++)
+				s_gpu.vertexBuffer[firstVertex + i].wireCorner = corners[i];
+		}
 	}
 
 	if (primLength == 0 && !handledZeroLength)

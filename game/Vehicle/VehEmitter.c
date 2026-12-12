@@ -195,6 +195,10 @@ struct Particle *VehEmitter_Exhaust(struct Driver *d, VECTOR *exhaustPos, VECTOR
 
 	p->otIndexOffset = d->instSelf->depthBiasNormal;
 	p->owner.driverInst = d->instSelf;
+#ifdef CTR_NATIVE
+	if (d == GAME_TRACKER->drivers[0] && RogueGame_IsActive())
+		p->flagsSetColor |= PARTICLE_SET_COLOR_FLAG_COMBO_EXHAUST;
+#endif
 
 	if (exhaustType == VEH_EMITTER_EXHAUST_ICON_WATER)
 	{
@@ -675,7 +679,7 @@ rumbleDone:
 	}
 }
 
-static inline void VehEmitter_SetRotMatrix(MATRIX *m)
+static inline void VehEmitter_SetRotMatrix(const MATRIX *m)
 {
 	const CtrPackedU32 *matrixWords = (const CtrPackedU32 *)m;
 	register u32 word0 CTR_PSX_REGISTER("$12");
@@ -1663,7 +1667,12 @@ skidAudioDone:
 		d->failedBoostExhaustTimer--;
 	}
 
+#ifdef CTR_NATIVE
+	MATRIX turned;
+	VehEmitter_SetRotMatrix(RogueGame_RacerDrawMatrix(inst, &turned));
+#else
 	VehEmitter_SetRotMatrix(&inst->matrix);
+#endif
 	terrainFlagsValue = CTR_PackS16Pair(0, VEH_EMITTER_EXHAUST_VEL_Y);
 	MTC2(terrainFlagsValue, 0);
 	terrainFlagsValue = VEH_EMITTER_EXHAUST_VEL_Z;

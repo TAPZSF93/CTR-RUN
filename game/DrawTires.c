@@ -17,6 +17,27 @@ static const u8 sDrawTiresSpriteIndexTable[0x84] = {
 #ifdef CTR_NATIVE
 #include "DrawTires_Sqrt.c"
 
+static void DrawTires_ScaleKart(struct DrawTiresScratch *scratch, const struct Instance *inst)
+{
+	int scale = RogueGame_RacerScale(inst, NULL);
+	if (scale == ROGUE_DRAW_SCALE_ONE) return;
+	scratch->wheelSize.word = scratch->wheelSize.word * scale / ROGUE_DRAW_SCALE_ONE;
+	for (unsigned i = 0; i < 4; i++)
+	{
+		struct DrawTiresWheelLocal *wheel = &scratch->wheelLocal[i];
+		// Translate both endpoints together to preserve the wheel's steering axis.
+		int dx = wheel->center.x * scale / ROGUE_DRAW_SCALE_ONE - wheel->center.x;
+		int dy = wheel->center.y * scale / ROGUE_DRAW_SCALE_ONE - wheel->center.y;
+		int dz = wheel->center.z.word * scale / ROGUE_DRAW_SCALE_ONE - wheel->center.z.word;
+		wheel->center.x += dx;
+		wheel->rim.x += dx;
+		wheel->center.y += dy;
+		wheel->rim.y += dy;
+		wheel->center.z.word += dz;
+		wheel->rim.z.word += dz;
+	}
+}
+
 static s32 DrawTires_MulShift(s32 lhs, s32 rhs, u32 shift)
 {
 	return CTR_MipsSra(CTR_MipsMulLo(lhs, rhs), shift);
@@ -42,9 +63,9 @@ struct DrawTiresSolidProjectedWheel
 	s32 jumpIndex;
 };
 
-static s32 DrawTiresSolid_ReadMatrixWord(MATRIX *matrix, s32 offset)
+static s32 DrawTiresSolid_ReadMatrixWord(const MATRIX *matrix, s32 offset)
 {
-	return (s32)CTR_ReadU32LE((u8 *)matrix + offset);
+	return (s32)CTR_ReadU32LE((const u8 *)matrix + offset);
 }
 
 static struct TrigPair DrawTiresSolid_TrigAngleSinCos(s32 angle)
@@ -149,11 +170,13 @@ static void DrawTiresSolid_SetupGteState(struct DrawTiresScratch *scratch, struc
 	s32 relZ = CTR_MipsSll(CTR_MipsSubLo(inst->matrix.t[2], pb->pos.z), 2);
 	s32 splitCameraY = CTR_MipsSll(CTR_MipsSubLo(scratch->vertSplit, pb->pos.y), 2);
 
-	CTC2(DrawTiresSolid_ReadMatrixWord(&inst->matrix, 0x0), 16);
-	CTC2(DrawTiresSolid_ReadMatrixWord(&inst->matrix, 0x4), 17);
-	CTC2(DrawTiresSolid_ReadMatrixWord(&inst->matrix, 0x8), 18);
-	CTC2(DrawTiresSolid_ReadMatrixWord(&inst->matrix, 0xc), 19);
-	CTC2(DrawTiresSolid_ReadMatrixWord(&inst->matrix, 0x10), 20);
+	MATRIX turned;
+	const MATRIX *drawMatrix = RogueGame_RacerDrawMatrix(inst, &turned);
+	CTC2(DrawTiresSolid_ReadMatrixWord(drawMatrix, 0x0), 16);
+	CTC2(DrawTiresSolid_ReadMatrixWord(drawMatrix, 0x4), 17);
+	CTC2(DrawTiresSolid_ReadMatrixWord(drawMatrix, 0x8), 18);
+	CTC2(DrawTiresSolid_ReadMatrixWord(drawMatrix, 0xc), 19);
+	CTC2(DrawTiresSolid_ReadMatrixWord(drawMatrix, 0x10), 20);
 
 	CTC2(DrawTiresSolid_ReadMatrixWord(&idpp->m3x3, 0x0), 8);
 	CTC2(DrawTiresSolid_ReadMatrixWord(&idpp->m3x3, 0x4), 9);
@@ -562,6 +585,7 @@ static s32 DrawTiresSolid_StagePlayer(struct DrawTiresScratch *scratch, struct D
 	scratch->otRangeEnd = CTR_MipsAddLo(scratch->depthOffsetEndBytes, idpp->otRangeNormal);
 
 	DrawTiresSolid_BuildWheelLocalPairs(scratch, driver, inst, idpp);
+	DrawTires_ScaleKart(scratch, inst);
 	DrawTiresSolid_SetupGteState(scratch, inst, idpp, pb);
 	DrawTiresSolid_BuildWheelAxes(scratch);
 	DrawTiresSolid_SetupProjectionState(pb);
@@ -595,11 +619,13 @@ void DrawTires_Solid(struct Thread *thread, struct PrimMem *primMem, u8 numPlyr)
 		}
 
 		// NOTE(aalhendi): Retail enters its player loop once even for zero.
+		void *first = primMem->cursor;
 		for (s32 playerIndex = 0; playerIndex < (numPlyr == 0 ? 1 : (s32)numPlyr); playerIndex++)
 		{
 			DrawTiresSolid_StagePlayer(scratch, driver, inst, playerIndex, primMem, &primCount);
 			scratch->playerCounter--;
 		}
+		RogueGame_MarkRenderedWheels(inst, first, primMem->cursor);
 	}
 
 	primMem->primitiveCount = primCount;
@@ -627,9 +653,9 @@ static struct InstDrawPerPlayer *DrawTiresReflection_GetIdpp(struct Instance *in
 	return (struct InstDrawPerPlayer *)((char *)INST_GETIDPP(inst) + (playerIndex * sizeof(struct InstDrawPerPlayer)));
 }
 
-static s32 DrawTiresReflection_ReadMatrixWord(MATRIX *matrix, s32 offset)
+static s32 DrawTiresReflection_ReadMatrixWord(const MATRIX *matrix, s32 offset)
 {
-	return (s32)CTR_ReadU32LE((u8 *)matrix + offset);
+	return (s32)CTR_ReadU32LE((const u8 *)matrix + offset);
 }
 
 static void DrawTiresReflection_InitScratch(struct DrawTiresScratch *scratch, u8 numPlyr)
@@ -721,11 +747,13 @@ static void DrawTiresReflection_SetupGteState(struct DrawTiresScratch *scratch, 
 	s32 relZ = CTR_MipsSll(CTR_MipsSubLo(inst->matrix.t[2], pb->pos.z), 2);
 	s32 splitCameraY = CTR_MipsSll(CTR_MipsSubLo(scratch->vertSplit, pb->pos.y), 2);
 
-	CTC2(DrawTiresReflection_ReadMatrixWord(&inst->matrix, 0x0), 16);
-	CTC2(DrawTiresReflection_ReadMatrixWord(&inst->matrix, 0x4), 17);
-	CTC2(DrawTiresReflection_ReadMatrixWord(&inst->matrix, 0x8), 18);
-	CTC2(DrawTiresReflection_ReadMatrixWord(&inst->matrix, 0xc), 19);
-	CTC2(DrawTiresReflection_ReadMatrixWord(&inst->matrix, 0x10), 20);
+	MATRIX turned;
+	const MATRIX *drawMatrix = RogueGame_RacerDrawMatrix(inst, &turned);
+	CTC2(DrawTiresReflection_ReadMatrixWord(drawMatrix, 0x0), 16);
+	CTC2(DrawTiresReflection_ReadMatrixWord(drawMatrix, 0x4), 17);
+	CTC2(DrawTiresReflection_ReadMatrixWord(drawMatrix, 0x8), 18);
+	CTC2(DrawTiresReflection_ReadMatrixWord(drawMatrix, 0xc), 19);
+	CTC2(DrawTiresReflection_ReadMatrixWord(drawMatrix, 0x10), 20);
 
 	CTC2(DrawTiresReflection_ReadMatrixWord(&idpp->m3x3, 0x0), 8);
 	CTC2(DrawTiresReflection_ReadMatrixWord(&idpp->m3x3, 0x4), 9);
@@ -1074,6 +1102,7 @@ static s32 DrawTiresReflection_StagePlayer(struct DrawTiresScratch *scratch, str
 	scratch->tireColor = ((flags & PUSHBUFFER_EXISTS) != 0) ? 0x2e808080 : driver->tireColor;
 
 	DrawTiresReflection_BuildWheelLocalPairs(scratch, driver, inst, idpp);
+	DrawTires_ScaleKart(scratch, inst);
 	DrawTiresReflection_SetupGteState(scratch, inst, idpp, pb);
 	DrawTiresReflection_BuildWheelAxes(scratch);
 	DrawTiresReflection_SetupProjectionState(pb);
@@ -1107,7 +1136,9 @@ void DrawTires_Reflection(struct Thread *thread, struct PrimMem *primMem, u8 num
 
 		for (s32 playerIndex = 0; playerIndex < (numPlyr == 0 ? 1 : (s32)numPlyr); playerIndex++)
 		{
+			void *first = primMem->cursor;
 			DrawTiresReflection_StagePlayer(scratch, driver, inst, playerIndex, primMem, &primCount);
+			RogueGame_MarkRenderedWheels(inst, first, primMem->cursor);
 			scratch->playerCounter--;
 		}
 	}

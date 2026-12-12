@@ -1,5 +1,8 @@
 #include <common.h>
 #include <ctr_scratchpad.h>
+#ifdef CTR_NATIVE
+#include <rogue_game.h>
+#endif
 
 static inline u32 CollFixed_PlayerSearch_Length(u32 sum)
 {
@@ -349,6 +352,12 @@ void COLL_FIXED_PlayerSearch(struct Thread *t, struct Driver *d)
 	MaskChecked:;
 	}
 
+#ifdef CTR_NATIVE
+	// Read the completed jump before the collision code clears the airtime.
+	if ((d->collisionFlags & (DRIVER_COLL_FLAG_MASK_GRAB_REQUEST | DRIVER_COLL_FLAG_GROUNDED)) == DRIVER_COLL_FLAG_GROUNDED &&
+	    (quad->quadFlags & (QUADBLOCK_FLAG_KILL_PLANE | QUADBLOCK_FLAG_GROUND)) == QUADBLOCK_FLAG_GROUND)
+		RogueGame_ScoreLanding(d);
+#endif
 	d->jump_LandingBoost = 0;
 	d->actionsFlagSet &= ~(ACTION_AIRBORNE | ACTION_HIGH_JUMP);
 

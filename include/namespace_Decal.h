@@ -108,6 +108,11 @@ enum DecalFontStyle
 
 typedef u16 DecalFontStyle;
 
+#ifdef CTR_NATIVE
+// Native font styles outside the fixed retail palette.
+enum { PINK = NUM_COLORS };
+#endif
+
 CTR_STATIC_ASSERT(sizeof(DecalFontStyle) == 0x2);
 CTR_STATIC_ASSERT(NUM_COLORS <= 0xfff);
 

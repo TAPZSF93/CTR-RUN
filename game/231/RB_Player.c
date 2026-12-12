@@ -1,4 +1,7 @@
 #include <common.h>
+#ifdef CTR_NATIVE
+#include <rogue_game.h>
+#endif
 
 void RB_Player_KillPlayer(struct Driver *attacker, struct Driver *victim)
 {
@@ -180,9 +183,14 @@ void RB_Player_ModifyWumpa(struct Driver *driver, int wumpaDelta)
 	}
 
 	// cap at max wumpa count
-	if (driver->numWumpas > DRIVER_WUMPA_MAX_COUNT)
+#ifdef CTR_NATIVE
+	int maxWumpa = RogueGame_WumpaCapacity(driver);
+#else
+	const int maxWumpa = DRIVER_WUMPA_MAX_COUNT;
+#endif
+	if (driver->numWumpas > maxWumpa)
 	{
-		driver->numWumpas = DRIVER_WUMPA_MAX_COUNT;
+		driver->numWumpas = maxWumpa;
 	}
 
 	if (
@@ -190,7 +198,7 @@ void RB_Player_ModifyWumpa(struct Driver *driver, int wumpaDelta)
 	    (numWumpaOriginal < DRIVER_WUMPA_JUICED_COUNT) &&
 
 	    // if have juiced wumpa now
-	    (driver->numWumpas == DRIVER_WUMPA_JUICED_COUNT))
+	    (driver->numWumpas >= DRIVER_WUMPA_JUICED_COUNT))
 	{
 		// Play "juiced up" sound
 		OtherFX_Play(0x41, 1);

@@ -169,12 +169,36 @@ void RB_GenericMine_ThTick(struct Thread *t)
 		crate->boolPauseCooldown = 0;
 	}
 
+#ifdef CTR_NATIVE
+	// Absorb the whole item contact, including TNT attaching and red beaker rain.
+	if (VehPickState_TrySpareShield(d))
+	{
+		RB_GenericMine_ThDestroy(t, inst, mw);
+		goto checkPoolState;
+	}
+#endif
+
 	// red beaker or green beaker
 	model = inst->model->id;
 	if ((u32)model - STATIC_BEAKER_RED < 2)
 	{
 		// if collision, and if this was a red potion
-		if (RB_Hazard_HurtDriver(d, 1, mw->instParent->thread->object, mw->cooldown != 0 ? 4 : 2) != 0 && (mw->flags & MINE_WEAPON_FLAG_RED_BEAKER) != 0)
+#ifdef CTR_NATIVE
+		// Beakers dropped by the stage have no attacking driver.
+		struct Driver *attacker = mw->instParent ? mw->instParent->thread->object : NULL;
+		bool rainBeaker = !mw->instParent && RogueGame_IsBeakerRain();
+#else
+		struct Driver *attacker = mw->instParent->thread->object;
+#endif
+		int hurt = RB_Hazard_HurtDriver(d, 1, attacker, mw->cooldown != 0 ? 4 : 2);
+#ifdef CTR_NATIVE
+		if (rainBeaker && !hurt)
+		{
+			RB_GenericMine_ThDestroy(t, inst, mw);
+			goto checkPoolState;
+		}
+#endif
+		if (hurt && (mw->flags & MINE_WEAPON_FLAG_RED_BEAKER) != 0)
 		{
 			RB_RainCloud_Init(d);
 		}

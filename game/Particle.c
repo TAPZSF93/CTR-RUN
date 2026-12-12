@@ -1146,6 +1146,9 @@ void Particle_RenderList(struct PushBuffer *pb, void *particleList)
 		linkPrimitive:
 		{
 			u32 *ot, *otBase;
+#ifdef CTR_NATIVE
+			u32 *first = prim;
+#endif
 			if (idpp)
 			{
 				sinX = scratch->depth >> 5;
@@ -1181,6 +1184,16 @@ void Particle_RenderList(struct PushBuffer *pb, void *particleList)
 				*ot = link;
 				prim += 10;
 			}
+#ifdef CTR_NATIVE
+			if (flagsSetColor & PARTICLE_SET_COLOR_FLAG_COMBO_EXHAUST)
+			{
+				RogueGame_MarkComboExhaust(first, prim);
+			}
+			else if (flagsSetColor & PARTICLE_SET_COLOR_FLAG_SCENERY)
+			{
+				RogueGame_MarkScenery(first, prim);
+			}
+#endif
 		}
 		nextParticle:
 			CTR_PSX_KEEP_VALUE(payload);
@@ -1202,6 +1215,9 @@ static inline struct ParticleOscillator **Particle_OscillatorSlot(struct Particl
 }
 struct Particle *Particle_Init(u32 unused, struct IconGroup *ig, struct ParticleEmitter *emSet)
 {
+#ifdef CTR_NATIVE
+	const struct ParticleEmitter *source = emSet;
+#endif
 	struct ParticleOscillator *localOsc[12];
 	s32 particleType = 0;
 	struct Particle *p;
@@ -1356,6 +1372,17 @@ struct Particle *Particle_Init(u32 unused, struct IconGroup *ig, struct Particle
 		p->ptrIconGroup = NULL;
 	}
 	CTR_WriteU32AlignedLE(&p->flagsAxis, flagsAxis & ~PARTICLE_AXIS_FLAG_FUNC_INIT);
+#ifdef CTR_NATIVE
+	p->flagsSetColor &= ~PARTICLE_SET_COLOR_FLAG_COMBO_EXHAUST;
+	if (RogueGame_SceneryEvent() != ROGUE_EVENT_NONE)
+	{
+		p->flagsSetColor &= ~PARTICLE_SET_COLOR_FLAG_SCENERY;
+		if (RogueGame_IsSceneryEmitter(source))
+		{
+			p->flagsSetColor |= PARTICLE_SET_COLOR_FLAG_SCENERY;
+		}
+	}
+#endif
 	if (particleType)
 	{
 		p->next = GAME_TRACKER->particleList_heatWarp;

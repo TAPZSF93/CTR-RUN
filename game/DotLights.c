@@ -1,4 +1,5 @@
 #include <common.h>
+#include <namespace_DotLights.h>
 
 enum
 {
@@ -10,13 +11,6 @@ enum
 
 	DOT_LIGHT_STATE_OFF = 0,
 	DOT_LIGHT_STATE_ON = 1,
-
-	DOT_LIGHT_TIMER_SHOW_MIN = -0x3bf,
-	DOT_LIGHT_TIMER_GREEN = 0,
-	DOT_LIGHT_TIMER_RED3 = 0x3c0,
-	DOT_LIGHT_TIMER_RED2 = 0x780,
-	DOT_LIGHT_TIMER_RED1 = 0xb40,
-	DOT_LIGHT_TIMER_HIDE = 0xf00,
 
 	DOT_LIGHT_FX_COUNTDOWN = 0x45,
 	DOT_LIGHT_FX_GREEN = 0x46,

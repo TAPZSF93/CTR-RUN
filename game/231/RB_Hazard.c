@@ -8,7 +8,11 @@ int RB_Hazard_HurtDriver(struct Driver *driverVictim, int damageType, struct Dri
 	if ((driverVictim->actionsFlagSet & ACTION_BOT) != 0)
 	{
 		struct GameTracker *gGT = GAME_TRACKER;
-		if ((gGT->levelID == OXIDE_STATION) && (IS_BOSS_RACE(gGT->gameMode1)))
+		if (gGT->levelID == OXIDE_STATION && (IS_BOSS_RACE(gGT->gameMode1)
+#ifdef CTR_NATIVE
+		    || RogueGame_IsCampaignBoss()
+#endif
+		))
 		{
 			damageType = 1;
 		}

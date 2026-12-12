@@ -95,23 +95,30 @@ void LOAD_Robots1P(int characterID)
 static void (*const LOAD_DriverMPK_SetPointer)(struct LoadQueueSlot *) = LOAD_QUEUE_CALLBACK_SET_POINTER;
 
 #ifdef CTR_NATIVE
-static void *rogueGuestModelFiles[LOAD_DRIVER_MODEL_EXTRA_COUNT];
+// The last native buffer holds the player's low-detail mesh for Low Poly Prix.
+static void *rogueLowModelBuffers[LOAD_DRIVER_MODEL_EXTRA_COUNT + 1];
+static void *rogueLowPlayerFile;
 
-static void LOAD_RogueGuestModel(struct BigHeader *bigfile, int character, int slot)
+const struct Model *LOAD_RogueLowPolyPlayerModel(void)
+{
+	return rogueLowPlayerFile ? (const struct Model *)((const u8 *)rogueLowPlayerFile + LOAD_MODEL_FILE_HEADER_BYTES) : NULL;
+}
+
+static void LOAD_RogueLowModel(struct BigHeader *bigfile, int character, int slot, void **fileBase)
 {
 	int fileIndex = BI_RACERMODELLOW + character;
 	const struct BigEntry *entry = BIG_GETENTRY(bigfile) + fileIndex;
 	size_t readSize = ((size_t)entry->size + LOAD_CD_DATA_SECTOR_ROUND_MASK) & ~(size_t)LOAD_CD_DATA_SECTOR_ROUND_MASK;
 	// Mystery Caves leaves too little of the PS1-sized race arena for guest
 	// models. Keep their relocated data in reusable native buffers.
-	void *file = realloc(rogueGuestModelFiles[slot], readSize);
+	void *file = realloc(rogueLowModelBuffers[slot], readSize);
 	if (file == NULL)
 	{
-		LOAD_AppendQueue(bigfile, LT_DRAM, fileIndex, &GAME_DRIVER_MODEL_EXTRAS[slot].fileBase, LOAD_DriverMPK_SetPointer);
+		LOAD_AppendQueue(bigfile, LT_DRAM, fileIndex, fileBase, LOAD_DriverMPK_SetPointer);
 		return;
 	}
-	rogueGuestModelFiles[slot] = file;
-	GAME_DRIVER_MODEL_EXTRAS[slot].fileBase = file;
+	rogueLowModelBuffers[slot] = file;
+	*fileBase = file;
 	LOAD_AppendQueue(bigfile, LT_DRAM, fileIndex, file, NULL);
 }
 #endif
@@ -190,14 +197,23 @@ int LOAD_DriverMPK(struct BigHeader *bigfile, int levelLOD, void (*callback)(str
 #ifdef CTR_NATIVE
 			if (RogueGame_LoadOpponents())
 			{
-				// The arcade pack covers the player and base roster. Add standalone guest models.
+				if (RogueGame_IsLowPolyPrix())
+				{
+					LOAD_RogueLowModel(bigfile, GAME_CHARACTER_IDS[0], LOAD_DRIVER_MODEL_EXTRA_COUNT, &rogueLowPlayerFile);
+				}
+				// The arcade pack covers the player and base roster. Rivals of the
+				// same character share one standalone model and one extra slot.
+				bool queued[NITROS_OXIDE + 1] = {false};
 				int extra = 0;
 				for (unsigned i = 1; i <= RogueGame_OpponentCount(); i++)
 				{
-					if (GAME_CHARACTER_IDS[i] != GAME_CHARACTER_IDS[0] &&
-					    (GAME_CHARACTER_IDS[i] > PURA || (GAME_CHARACTER_IDS[0] > PURA && GAME_CHARACTER_IDS[i] == PURA)))
+					int character = GAME_CHARACTER_IDS[i];
+					if (!queued[character] && character != GAME_CHARACTER_IDS[0] &&
+					    (character > PURA || (GAME_CHARACTER_IDS[0] > PURA && character == PURA)))
 					{
-						LOAD_RogueGuestModel(bigfile, GAME_CHARACTER_IDS[i], extra++);
+						LOAD_RogueLowModel(bigfile, character, extra, &GAME_DRIVER_MODEL_EXTRAS[extra].fileBase);
+						queued[character] = true;
+						extra++;
 					}
 				}
 			}

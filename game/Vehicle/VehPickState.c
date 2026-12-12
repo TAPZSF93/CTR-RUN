@@ -45,6 +45,16 @@ enum
 };
 
 
+#ifdef CTR_NATIVE
+bool VehPickState_TrySpareShield(struct Driver *victimDriver)
+{
+	if (!RogueGame_BlockItemHit(victimDriver))
+		return false;
+	victimDriver->invincibleTimer = VEH_PICK_SHIELD_DAMAGE_INVINCIBLE_TIMER;
+	return true;
+}
+#endif
+
 int VehPickState_NewState(struct Driver *victimDriver, int damageType, struct Driver *attackDriver, int reason)
 {
 	int victimState = victimDriver->kartState;
@@ -120,11 +130,9 @@ CheckDamage:
 	}
 
 #ifdef CTR_NATIVE
-	if (attackDriver != NULL && attackDriver != victimDriver &&
-	    (damageType == VEH_PICK_DAMAGE_SPIN || damageType == VEH_PICK_DAMAGE_BLAST) &&
-	    RogueGame_BlockItemHit(victimDriver))
+	if (damageType >= VEH_PICK_DAMAGE_SPIN && damageType <= VEH_PICK_DAMAGE_MASK_GRAB &&
+	    VehPickState_TrySpareShield(victimDriver))
 	{
-		victimDriver->invincibleTimer = VEH_PICK_SHIELD_DAMAGE_INVINCIBLE_TIMER;
 		return 0;
 	}
 #endif

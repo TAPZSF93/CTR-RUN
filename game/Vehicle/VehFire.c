@@ -304,6 +304,11 @@ void VehFire_Increment(struct Driver *driverArg, int reservesArg, u32 typeArg, i
 	newFireSpeedCap = CTR_MipsAddLo(
 	    CTR_MipsSra(CTR_MipsMulLo(fireLevel, CTR_MipsSubLo(driver->const_SacredFireSpeed, driver->const_SingleTurboSpeed)), VEH_FIRE_SPEED_CAP_SHIFT),
 	    driver->const_SingleTurboSpeed);
+#ifdef CTR_NATIVE
+	// Stacked High Gear can push a super turbo pad beyond the stored fire cap.
+	if (newFireSpeedCap > INT16_MAX && RogueGame_IsActive())
+		newFireSpeedCap = INT16_MAX;
+#endif
 
 	if (
 	    // any gain in boost,

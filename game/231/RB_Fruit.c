@@ -1,4 +1,7 @@
 #include "RB_Pickup.h"
+#ifdef CTR_NATIVE
+#include <rogue_game.h>
+#endif
 
 void RB_Fruit_ThTick(struct Thread *fruitTh)
 {
@@ -47,7 +50,13 @@ int RB_Fruit_ThCollide(struct Thread *fruitTh, struct Thread *driverTh, void *fu
 			driver->PickupWumpaHUD.startX = posScreen.coords[0] + GAME_TRACKER->pushBuffer[driver->driverID].rect.x;
 			driver->PickupWumpaHUD.startY = posScreen.coords[1] + GAME_TRACKER->pushBuffer[driver->driverID].rect.y - 0x14;
 			driver->PickupWumpaHUD.cooldown = 5;
+#ifdef CTR_NATIVE
+			int amount = RogueGame_LooseFruitCount(driver);
+			driver->PickupWumpaHUD.numCollected += amount;
+			RogueGame_OnLooseFruitPickup(driver, amount);
+#else
 			driver->PickupWumpaHUD.numCollected++;
+#endif
 		}
 
 		fruitObj->driver = driver;

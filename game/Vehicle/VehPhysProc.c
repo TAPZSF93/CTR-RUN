@@ -651,7 +651,11 @@ itemRollDone:
 	// If invisible, without Permanent Invisibility cheat,
 	// dont remove invisibleTimer check, or an invalid
 	// instFlagsBackup overwrites instFlags
-	if ((driver->invisibleTimer != 0) && ((GAME_TRACKER->gameMode2 & CHEAT_INVISIBLE) == 0))
+	if ((driver->invisibleTimer != 0) && ((GAME_TRACKER->gameMode2 & CHEAT_INVISIBLE) == 0)
+#ifdef CTR_NATIVE
+	    && !RogueGame_PresentsEvent(ROGUE_EVENT_PEEK_A_BOO)
+#endif
+	)
 	{
 		driver->invisibleTimer = CTR_MipsSubLo(driver->invisibleTimer, GAME_TRACKER->elapsedTimeMS);
 
@@ -2485,6 +2489,10 @@ void VehPhysProc_PowerSlide_Update(struct Thread *t, struct Driver *d)
 		if (meterLeft != 0)
 		{
 			int highMeter = CTR_MipsSll((u8)d->const_turboLowRoomWarning, VEH_PHYS_PROC_FRAME_TIME_SHIFT);
+#ifdef CTR_NATIVE
+			// Repeat the third slot, retaining its normal fire strength and timing.
+			bool extend = d->KartStates.Drifting.numBoostsAttempted == VEH_PHYS_PROC_DRIFT_MAX_BOOSTS - 1 && RogueGame_UseExtraDriftAttempt(d);
+#endif
 
 			if (meterLeft < highMeter)
 			{
@@ -2494,7 +2502,11 @@ void VehPhysProc_PowerSlide_Update(struct Thread *t, struct Driver *d)
 				VehFire_Increment(d, incrementReserves, POWER_SLIDE_HANG_TIME,
 				                  CTR_MipsSll(d->KartStates.Drifting.numBoostsSuccess, VEH_PHYS_PROC_DRIFT_FIRE_LEVEL_SHIFT));
 
-				d->KartStates.Drifting.numBoostsSuccess = (s8)CTR_MipsAddLo((u8)d->KartStates.Drifting.numBoostsSuccess, 1);
+#ifdef CTR_NATIVE
+				RogueGame_ScorePowerslideBoost(d);
+				if (!extend || d->KartStates.Drifting.numBoostsSuccess < VEH_PHYS_PROC_DRIFT_MAX_BOOSTS - 1)
+#endif
+					d->KartStates.Drifting.numBoostsSuccess = (s8)CTR_MipsAddLo((u8)d->KartStates.Drifting.numBoostsSuccess, 1);
 
 				if (d->KartStates.Drifting.numBoostsSuccess < VEH_PHYS_PROC_DRIFT_MAX_BOOSTS)
 				{
@@ -2509,7 +2521,10 @@ void VehPhysProc_PowerSlide_Update(struct Thread *t, struct Driver *d)
 			}
 
 			d->turbo_MeterRoomLeft = 0;
-			d->KartStates.Drifting.numBoostsAttempted = (s8)CTR_MipsAddLo((u8)d->KartStates.Drifting.numBoostsAttempted, 1);
+#ifdef CTR_NATIVE
+			if (!extend)
+#endif
+				d->KartStates.Drifting.numBoostsAttempted = (s8)CTR_MipsAddLo((u8)d->KartStates.Drifting.numBoostsAttempted, 1);
 		}
 	}
 	else
@@ -2632,6 +2647,9 @@ void VehPhysProc_PowerSlide_Init(struct Thread *t, struct Driver *d)
 	d->KartStates.Drifting.driftBoostTimeMS = 0;
 	d->KartStates.Drifting.numBoostsAttempted = 0;
 	d->KartStates.Drifting.numBoostsSuccess = 0;
+#ifdef CTR_NATIVE
+	RogueGame_BeginDrift(d);
+#endif
 
 	d->rotationSpinRate = 0;
 	d->turnAngleLerpVel = 0;

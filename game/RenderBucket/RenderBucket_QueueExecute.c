@@ -257,6 +257,8 @@ struct RenderBucketDrawContext
 #ifdef CTR_NATIVE
 	u16 kartPaintTag;
 	struct TextureLayout kartPaintTexture;
+	int kartScale, headScale, headNeck;
+	bool hideRacer;
 #endif
 	struct InstDrawPerPlayer *idpp;
 	struct PushBuffer *pb;
@@ -936,7 +938,7 @@ static int RenderBucket_FrameZ(struct ModelFrame *frame, struct ModelFrame *next
 	return RenderBucket_MipsAdd(frame->pos.z, nextFrame->pos.z) >> 1;
 }
 
-static void RenderBucket_ProjectFrameBounds(struct ModelFrame *frame, struct ModelFrame *nextFrame, struct PushBuffer *pb, const MATRIX *projectionMvp,
+static void RenderBucket_ProjectFrameBounds(struct Instance *inst, struct ModelFrame *frame, struct ModelFrame *nextFrame, struct PushBuffer *pb, const MATRIX *projectionMvp,
                                             struct RenderBucketBounds *bounds, int *geomScreenHalf)
 {
 	u32 minXY = RenderBucket_MipsSll(RenderBucket_PackedFrameXY(frame, nextFrame), 2) & 0xfff8ffff;
@@ -945,6 +947,25 @@ static void RenderBucket_ProjectFrameBounds(struct ModelFrame *frame, struct Mod
 	u32 maxXMaxY = RenderBucket_MipsAdd(maxXMinY, 0x03fc0000);
 	u32 minXMaxY = RenderBucket_MipsAdd(minXY, 0x03fc0000);
 	u32 maxZ = RenderBucket_MipsAdd(minZ, 0x3fc);
+#ifdef CTR_NATIVE
+	int headScale;
+	int kartScale = RogueGame_RacerScale(inst, &headScale);
+	int boundsScale = SDL_max(kartScale, headScale);
+	if (boundsScale > ROGUE_DRAW_SCALE_ONE)
+	{
+		// Include the enlarged silhouette at the edge of the viewport and in the ordering table.
+		int x0 = SDL_min(0, (s16)minXY * boundsScale / ROGUE_DRAW_SCALE_ONE);
+		int x1 = SDL_max(0, (s16)maxXMaxY * boundsScale / ROGUE_DRAW_SCALE_ONE);
+		int y0 = SDL_min(0, (s16)(minXY >> 16) * kartScale / ROGUE_DRAW_SCALE_ONE);
+		int y1 = SDL_max(0, (s16)(maxXMaxY >> 16) * boundsScale / ROGUE_DRAW_SCALE_ONE);
+		minXY = RenderBucket_PackXY(x0, y0);
+		maxXMinY = RenderBucket_PackXY(x1, y0);
+		maxXMaxY = RenderBucket_PackXY(x1, y1);
+		minXMaxY = RenderBucket_PackXY(x0, y1);
+		minZ = SDL_min(0, (s16)minZ * boundsScale / ROGUE_DRAW_SCALE_ONE);
+		maxZ = SDL_max(0, (s16)maxZ * boundsScale / ROGUE_DRAW_SCALE_ONE);
+	}
+#endif
 
 	// NOTE(aalhendi): Retail projects the bbox through packed GTE VXY/VZ
 	// registers at 0x80071054-0x80071164 and folds min/max through helper
@@ -1212,11 +1233,16 @@ static void RenderBucket_BuildM3x3(struct Instance *inst, struct ModelHeader *mh
 	// through t3/t4/t5/t6/t7, ModelHeader scale, and helper 0x8006c49c. The
 	// later IDPP store happens after frame selection at 0x80070dfc.
 	// NOTE(aalhendi): Retail treats MATRIX halfwords as packed GTE register words here.
+#ifdef CTR_NATIVE
+	MATRIX turned;
+	RenderBucket_LoadMatrixWords(RogueGame_RacerDrawMatrix(inst, &turned), &m0, &m1, &m2, &m3, &m4);
+#else
 	m0 = RenderBucket_ReadMatrixWord(&inst->matrix, offsetof(MATRIX, m[0][0]));
 	m1 = RenderBucket_ReadMatrixWord(&inst->matrix, offsetof(MATRIX, m[0][2]));
 	m2 = RenderBucket_ReadMatrixWord(&inst->matrix, offsetof(MATRIX, m[1][1]));
 	m3 = RenderBucket_ReadMatrixWord(&inst->matrix, offsetof(MATRIX, m[2][0]));
 	m4 = RenderBucket_ReadMatrixWord(&inst->matrix, offsetof(MATRIX, m[2][2]));
+#endif
 	RenderBucket_GteLoadRotMatrixWords(m0, m1, m2, m3, m4);
 
 	depthShift = (RenderBucket_MipsSub(viewDepth, 0x1000) < 0) ? 2 : 0;
@@ -1670,7 +1696,7 @@ static int RenderBucket_BuildDepthRange(struct Instance *inst, struct ModelFrame
 #else
 	(void)inst;
 #endif
-	RenderBucket_ProjectFrameBounds(frame, nextFrame, pb, projectionMvp, &bounds, &geomScreenHalf);
+	RenderBucket_ProjectFrameBounds(inst, frame, nextFrame, pb, projectionMvp, &bounds, &geomScreenHalf);
 #ifdef CTR_NATIVE
 	gNativeMirrorModeRenderActive = wasMirrored;
 #endif
@@ -1975,6 +2001,9 @@ static struct RenderBucketEntry *RenderBucket_QueueDraw(struct Instance *inst, s
 		return rbi;
 	}
 
+#ifdef CTR_NATIVE
+	mh = RogueGame_RacerDrawHeader(inst, mh, &lodIndex);
+#endif
 	idpp->mh = mh;
 	idpp->lodIndex = lodIndex;
 	normalDepthBias = RenderBucket_SignExtendByte(inst->depthBiasNormal);
@@ -2172,6 +2201,20 @@ static u32 RenderBucket_InterpolatedModelVertexZ(struct RenderBucketDrawContext 
 	return (u32)RenderBucket_MipsSll(z, 1);
 }
 
+#ifdef CTR_NATIVE
+static void RenderBucket_ScaleRacer(const struct RenderBucketDrawContext *ctx, struct RenderBucketPackedVertex *v)
+{
+	// The racer and kart share an animated mesh. Blend between scales at the shoulders.
+	int y = (s16)(v->xy >> 16);
+	int height = y * ctx->mh->scale.y / 4096;
+	int blend = SDL_clamp((height - 156) * 4, 0, 256);
+	int scale = ctx->kartScale + (ctx->headScale - ctx->kartScale) * blend / 256;
+	int headY = (y * ctx->kartScale + (y - ctx->headNeck) * (scale - ctx->kartScale)) / 256;
+	v->xy = RenderBucket_PackXY((s16)v->xy * scale / 256, headY);
+	v->z = (s16)v->z * scale / 256;
+}
+#endif
+
 static struct RenderBucketPackedVertex RenderBucket_CachePackedVertex(struct RenderBucketDrawContext *ctx, u16 stackIndex)
 {
 	struct RenderBucketPackedVertex *scratchVertex = RenderBucket_PackedVertexScratch(stackIndex);
@@ -2179,6 +2222,9 @@ static struct RenderBucketPackedVertex RenderBucket_CachePackedVertex(struct Ren
 
 	packed.xy = RenderBucket_PackModelVertexXY(ctx, &ctx->stack[stackIndex]);
 	packed.z = RenderBucket_ModelVertexZ(ctx, &ctx->stack[stackIndex]);
+#ifdef CTR_NATIVE
+	if (ctx->kartScale != ROGUE_DRAW_SCALE_ONE || ctx->headScale != ROGUE_DRAW_SCALE_ONE) RenderBucket_ScaleRacer(ctx, &packed);
+#endif
 	ctx->packedStack[stackIndex] = packed;
 	*scratchVertex = packed;
 	return packed;
@@ -2192,6 +2238,9 @@ static struct RenderBucketPackedVertex RenderBucket_CacheInterpolatedPackedVerte
 
 	packed.xy = RenderBucket_PackInterpolatedModelVertexXY(ctx, curr, next);
 	packed.z = RenderBucket_InterpolatedModelVertexZ(ctx, curr, next);
+#ifdef CTR_NATIVE
+	if (ctx->kartScale != ROGUE_DRAW_SCALE_ONE || ctx->headScale != ROGUE_DRAW_SCALE_ONE) RenderBucket_ScaleRacer(ctx, &packed);
+#endif
 	ctx->packedStack[stackIndex] = packed;
 	*scratchVertex = packed;
 	return packed;
@@ -2537,9 +2586,32 @@ static int RenderBucket_RestoreProjectedRegsAndReturn(const struct RenderBucketP
 	return ret;
 }
 
+#ifdef CTR_NATIVE
+static bool RenderBucket_HiddenRacerTriangle(const struct RenderBucketDrawContext *ctx)
+{
+	if (ctx->hideRacer)
+	{
+		// The retail model welds the racer and kart into one animated mesh.
+		// Keep triangles below the seat line, plus the independently drawn wheels.
+		enum { KART_SEAT_HEIGHT = 112 };
+		for (unsigned i = 1; i <= 3; i++)
+		{
+			u32 localXY = RenderBucket_PackModelVertexXY(ctx, &ctx->tempCoords[i]);
+			int height = (s16)(localXY >> 16) * ctx->mh->scale.y / FP_ONE;
+			if (height > KART_SEAT_HEIGHT) return true;
+		}
+	}
+	return false;
+}
+#endif
+
 static int RenderBucket_CheckProjectedPrim(struct RenderBucketDrawContext *ctx, u32 command, u32 gteFlag, u16 cullXorMask, int *depthMac0Out)
 {
 	int depthMac0;
+
+#ifdef CTR_NATIVE
+	if (RenderBucket_HiddenRacerTriangle(ctx)) return 0;
+#endif
 
 	// NOTE(aalhendi): Source-backs the shared retail projection gate:
 	// flag reject, optional NCLIP, AVSZ3, screen-window reject, then MAC0.
@@ -4820,8 +4892,11 @@ static int RenderBucket_PrepareDrawContext(struct RenderBucketDrawContext *ctx, 
 
 	ctx->inst = inst;
 #ifdef CTR_NATIVE
-	int paintSlot = RogueGame_KartPaintSlot(inst);
-	ctx->kartPaintTag = paintSlot < 0 ? 0 : NATIVE_KART_PAINT_TAG | (paintSlot << NATIVE_KART_PAINT_SLOT_SHIFT);
+	ctx->kartScale = RogueGame_RacerScale(inst, &ctx->headScale);
+	ctx->headNeck = mh->scale.y > 0 ? 156 * 4096 / mh->scale.y : 0;
+	ctx->kartPaintTag = RogueGame_KartPaintTag(inst);
+	const struct Driver *player = GAME_TRACKER->drivers[0];
+	ctx->hideRacer = player && inst == player->instSelf && RogueGame_PlayerSkin() == ROGUE_SKIN_INVISIBLE;
 #endif
 	ctx->idpp = idpp;
 	ctx->pb = pb;

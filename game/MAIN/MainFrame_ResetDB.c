@@ -46,6 +46,7 @@ void MainFrame_ResetDB(struct GameTracker *gGT)
 	gGT->backBuffer->otMem.cursor = gGT->backBuffer->otMem.start;
 #ifdef CTR_NATIVE
 	MainFrame_RegisterGpuLinkRanges(gGT);
+	RogueGame_BeginSceneryFrame();
 #endif
 	CTR_EmptyFunc_MainFrame_ResetDB();
 	DecalGlobal_EmptyFunc_MainFrame_ResetDB(gGT);

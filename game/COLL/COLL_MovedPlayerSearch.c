@@ -312,4 +312,7 @@ void COLL_MOVED_PlayerSearch(struct Thread *t, struct Driver *d)
 	}
 
 	d->stepFlagSet = sps->collision.stepFlags;
+#ifdef CTR_NATIVE
+	d->stepFlagSet |= RoguePads_Contact(d);
+#endif
 }
